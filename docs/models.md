@@ -12,7 +12,7 @@ line is missing, use the role's default from the following table.
 
 ```toml
 # svv-stack model routing. Written by svv-stack:setup. Rerun it to change.
-# defaults: 2
+# defaults: 3
 # budget: large
 
 unverified = ["review"]
@@ -20,6 +20,9 @@ unverified = ["review"]
 [roles]
 implement = "claude-opus-5-5 medium"
 review = "claude-opus-5-5 high"
+verify = "claude-opus-5-5 high"
+explore = "claude-sonnet-5-5 medium"
+investigate = "claude-fable-5-2 high"
 cleanup = "claude-opus-5-5 medium"
 ```
 
@@ -42,11 +45,19 @@ role on the session model.
 | Role | Work | Default |
 | --- | --- | --- |
 | `implement` | Writes code and tests from a brief: reproducing tests, fixes, and review-round fixes. | `claude-opus-5-5 medium` |
-| `review` | Reviews a diff or checks another agent's findings against the code. Use the strongest model. | `claude-opus-5-5 high` |
-| `cleanup` | Mechanical passes over a diff, such as stripping comments. | `claude-opus-5-5 medium` |
+| `review` | Reviews a diff and reports findings. Use a strong model. | `claude-opus-5-5 high` |
+| `verify` | Checks another agent's findings or claims against the code and tries to refute them. Use a strong model. | `claude-opus-5-5 high` |
+| `explore` | Breadth-first, read-only discovery that returns candidates with evidence, such as routine bug hunts and codebase sweeps. | `claude-sonnet-5-5 medium` |
+| `investigate` | Deep, read-only discovery in complex or high-risk code. Use the most capable model. | `claude-fable-5-2 high` |
+| `cleanup` | Mechanical passes over a diff or a set of files, such as stripping comments, inventories, and deduplication. | `claude-opus-5-5 medium` |
 
-To add a role, add a row here, bump the `# defaults` version in this file and
-in the setup skill, and reference the role from the skill that needs it.
+`review` and `verify` are separate roles so that the work can run on different
+models. The same model that wrote a finding tends to confirm it. Where you can
+route roles to more than one provider, put `review` and `verify` on different
+ones. If you use only one provider, both default to the same model.
+
+To add a role, add a row here and bump the `# defaults` version in this file.
+Reference the role from the skill that needs it.
 
 ## Budgets
 
