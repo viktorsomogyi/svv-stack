@@ -15,12 +15,14 @@ Find real bugs, minimize false positives, and account for unreviewed code. Defau
 ### Agent routing
 | Work | Role |
 |---|---|
-| Inventory & mechanical deduplication | `cleanup` |
+| Inventory & mechanical deduplication | `collate` |
 | Routine hunters | `explore` |
 | Complex or high-risk hunters | `investigate` |
-| Verifiers, including critical or disputed claims | `verify` |
+| Routine verifiers | `verify` |
+| Critical or disputed verifiers | `investigate` |
+| Unresolved disagreements | A fresh `investigate`, or a targeted test |
 
-The orchestrator runs on the session model and makes the final judgment. Escalate by complexity, impact or conflicting evidence: use `investigate` instead of `explore` for risky slices. `cleanup` agents must not discard substantive findings. Use native independent agents where available; otherwise perform separately scoped sequential passes and disclose **single-context fallback**, not independent verification.
+The orchestrator runs on the session model and makes the final judgment, so run audits from a flagship session. Escalate by complexity, impact or conflicting evidence: use `investigate` instead of `explore` for risky slices, and instead of `verify` for critical or disputed claims. If an `investigate` hunter found the claim, verify it with a fresh `verify` subagent or a targeted test instead, so the verifier runs on a different model. `collate` agents must not discard substantive findings. Use native independent agents where available; otherwise perform separately scoped sequential passes and disclose **single-context fallback**, not independent verification.
 
 ## 2. HUNT
 Launch fresh read-only hunters in bounded parallel batches, without sharing hypotheses. Give each its slice, revision, risk lens and constraints.
@@ -40,7 +42,7 @@ Verifier: actively try to disprove the claim. Reread source, trace reachability,
 - **Refuted:** specific counterevidence invalidates the claim.
 - **Inconclusive:** insufficient or conflicting evidence.
 
-Failure to refute is not confirmation. Escalate material disputes to another fresh `verify` subagent or a targeted test; keep unresolved claims inconclusive.
+Failure to refute is not confirmation. Escalate material disputes to a fresh `investigate` subagent that hasn't seen earlier verdicts, or to a targeted test; keep unresolved claims inconclusive.
 
 ## 4. Close & report
 Reconcile coverage; retry failed work once if affordable and investigate material gaps or cross-boundary leads within wave limits. Stop at scope completion or budget limits; disclose the stop reason.
