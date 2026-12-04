@@ -1,0 +1,18 @@
+{
+  "name": "svv-stack",
+  "displayName": "svv-stack",
+  "version": "0.1.0",
+  "description": "Harness-neutral agent workflows for reviewing, fixing, and delivering code, with per-role model routing.",
+  "author": {
+    "name": "Viktor Somogyi-Vass"
+  },
+  "homepage": "https://github.com/viktorsomogyi/svv-stack",
+  "repository": "https://github.com/viktorsomogyi/svv-stack",
+  "category": "developer-tools",
+  "tags": [
+    "workflow",
+    "review"
+  ],
+  "skills": "./skills/",
+  "agents": "./agents/"
+}

@@ -1,0 +1,14 @@
+{
+  "name": "svv-stack",
+  "description": "Single-plugin marketplace for svv-stack.",
+  "owner": {
+    "name": "Viktor Somogyi-Vass"
+  },
+  "plugins": [
+    {
+      "name": "svv-stack",
+      "source": "./",
+      "description": "Harness-neutral agent workflows for reviewing, fixing, and delivering code, with per-role model routing."
+    }
+  ]
+}

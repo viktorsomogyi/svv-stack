@@ -1,0 +1,15 @@
+# svv-stack in another harness
+
+Use this file when no other adapter matches your harness.
+
+| Verb | Any harness |
+| --- | --- |
+| Spawn a subagent on role `<role>` | Use the harness's subagent tool with the role's model if it has one. Otherwise run a headless CLI, such as `codex exec -m <model-id> "<brief>"` or `claude -p --model <model-id> "<brief>"`. If neither works, follow the inline fallback in [`conventions.md`](../conventions.md). |
+| Spawn the `<name>` agent | Same as a role subagent, with the body of `<svv-stack>/agents/<name>.md` at the top of the brief. |
+| Run the `<name>` skill | Read `<svv-stack>/skills/<name>/SKILL.md` and follow it. |
+| Ask the user | Ask in plain text and wait. |
+| Keep a todo list | Keep the list in your reply and update it at each step. |
+
+If you write an adapter for a new harness, copy this file to
+`docs/harness/<harness>.md`, fill in each row, and add it to the list in
+`conventions.md`.
