@@ -32,15 +32,48 @@ each kind of work to a model.
 
 ## Install
 
-Run the installer with `npx`. It installs into the harnesses it finds, or into
-the ones you name:
+### Requirements
 
-```bash
-npx @viktorsomogyi/svv-stack install
-npx @viktorsomogyi/svv-stack install --harness codex,opencode --scope project
-```
+- Node.js 18 or later, for the installer.
+- The CLI of each harness you install into, on your `PATH`: `claude`, `codex`,
+  or `opencode`.
 
-The installer:
+### Quick install
+
+1. Run the installer. It installs into every harness it finds on this machine:
+
+   ```bash
+   npx @viktorsomogyi/svv-stack install
+   ```
+
+   To choose the harnesses, or to install into the current project only, name
+   them:
+
+   ```bash
+   npx @viktorsomogyi/svv-stack install --harness codex,opencode --scope project
+   ```
+
+   To install from a clone instead of npm, run the same command with
+   `node bin/install.mjs` in the clone:
+
+   ```bash
+   git clone https://github.com/viktorsomogyi/svv-stack.git
+   node svv-stack/bin/install.mjs install
+   ```
+
+2. If you install into Claude Code, answer `y` when the installer asks to let
+   Claude Code read svv-stack's files. Otherwise Claude Code prompts each time
+   a skill reads its docs. See [Claude Code read access](#claude-code-read-access).
+3. Start a new session in your harness, and run the setup skill once to pick a
+   model per role: `svv-stack:setup` in Claude Code, or the `svv-stack-setup`
+   skill in Codex and opencode.
+4. Check the result:
+
+   ```bash
+   npx @viktorsomogyi/svv-stack status
+   ```
+
+### What the installer does
 
 - Copies the package to `~/.svv-stack`. Set `SVV_STACK_HOME` to change that.
 - Claude Code: Registers `~/.svv-stack` as a marketplace and installs the
@@ -51,25 +84,69 @@ The installer:
   copies point at `~/.svv-stack` for the docs they read.
 - Skips a folder it didn't create. It never overwrites one.
 
-Use `status` to see what's installed, `uninstall` to remove it, and
-`--dry-run` to preview any command. `uninstall --purge` also deletes
-`~/.svv-stack`. Rerun `install` to update.
+### Claude Code read access
 
 Claude Code prompts before a skill reads a file outside your working
 directories, and svv-stack's docs live in the plugin cache. After it installs
-for Claude Code, the installer offers to add the plugin cache
-(`~/.claude/plugins/cache/svv-stack`) and `~/.config/svv-stack` to
-`permissions.additionalDirectories` in `~/.claude/settings.json`. Pass
-`--allow-reads` to skip the question, or run `allow-reads` on its own later.
+for Claude Code, the installer offers to add two folders to
+`permissions.additionalDirectories` in `~/.claude/settings.json`:
+
+- `~/.claude/plugins/cache/svv-stack`, which covers every installed version.
+- `~/.config/svv-stack`, which holds the models and workflow files.
+
+Pass `--allow-reads` to skip the question, or make the change later:
+
+```bash
+npx @viktorsomogyi/svv-stack allow-reads
+```
+
+To make the change by hand, add both folders as absolute paths:
+
+```json
+{
+  "permissions": {
+    "additionalDirectories": [
+      "/Users/<you>/.claude/plugins/cache/svv-stack",
+      "/Users/<you>/.config/svv-stack"
+    ]
+  }
+}
+```
+
 `uninstall` removes both entries.
 
-For Cursor, link the repo with
-`ln -s <repo> ~/.cursor/plugins/local/svv-stack`.
+### Install without the installer
 
-Then run `svv-stack:setup` once to write the models file. In Codex and
-opencode, run the `svv-stack-setup` skill.
+- Claude Code: Add the marketplace and install the plugin, then allow the
+  reads as the previous section describes. `svv-stack:setup` also offers to.
 
-To work on svv-stack itself, load it without installing: in Claude Code, run
+  ```bash
+  claude plugin marketplace add viktorsomogyi/svv-stack
+  claude plugin install svv-stack@svv-stack
+  ```
+
+- Cursor: Link a clone into Cursor's local plugins folder, then restart
+  Cursor:
+
+  ```bash
+  ln -s <repo> ~/.cursor/plugins/local/svv-stack
+  ```
+
+- Other harnesses: Many harnesses that read Agent Skills look in
+  `~/.agents/skills`. Install there with `--harness codex`. Otherwise copy each
+  `skills/<name>` folder into the harness's skills folder, and replace
+  `<svv-stack>` in each `SKILL.md` with the absolute path of your clone. The
+  skills follow [`docs/harness/generic.md`](docs/harness/generic.md).
+
+### Update and uninstall
+
+- Update: Rerun `install`.
+- Preview: Add `--dry-run` to any command.
+- Remove: Run `uninstall`. `uninstall --purge` also deletes `~/.svv-stack`.
+
+### Work on svv-stack
+
+Load svv-stack without installing it. In Claude Code, run
 `claude --plugin-dir <repo>`. In Codex or opencode, link a skill folder into
 the skills folder yourself.
 
