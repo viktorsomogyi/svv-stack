@@ -14,7 +14,7 @@ harness refuses the read, also use the defaults, and tell the user once that
 
 ```toml
 # svv-stack model routing. Written by svv-stack:setup. Rerun it to change.
-# defaults: 3
+# defaults: 4
 # budget: large
 
 unverified = ["review"]
@@ -26,6 +26,7 @@ verify = "claude-opus-5-5 high"
 explore = "claude-sonnet-5-5 medium"
 investigate = "claude-fable-5-2 high"
 cleanup = "claude-opus-5-5 medium"
+collate = "claude-haiku-5-5 high"
 ```
 
 Each role value is one of these:
@@ -50,8 +51,9 @@ role on the session model.
 | `review` | Reviews a diff and reports findings. Use a strong model. | `claude-opus-5-5 high` |
 | `verify` | Checks another agent's findings or claims against the code and tries to refute them. Use a strong model. | `claude-opus-5-5 high` |
 | `explore` | Breadth-first, read-only discovery that returns candidates with evidence, such as routine bug hunts and codebase sweeps. | `claude-sonnet-5-5 medium` |
-| `investigate` | Deep, read-only discovery in complex or high-risk code. Use the most capable model. | `claude-fable-5-2 high` |
-| `cleanup` | Mechanical passes over a diff or a set of files, such as stripping comments, inventories, and deduplication. | `claude-opus-5-5 medium` |
+| `investigate` | Deep, read-only discovery in complex or high-risk code, and checks of critical or disputed claims. Use the most capable model. | `claude-fable-5-2 high` |
+| `cleanup` | Mechanical edits to a diff or a set of files, such as stripping comments. | `claude-opus-5-5 medium` |
+| `collate` | Read-only bookkeeping that changes no code, such as building file inventories and merging duplicate findings. Use a cheap model. | `claude-haiku-5-5 high` |
 
 `review` and `verify` are separate roles so that the work can run on different
 models. The same model that wrote a finding tends to confirm it. Where you can
