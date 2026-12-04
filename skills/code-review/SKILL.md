@@ -6,39 +6,39 @@ argument-hint: "[pr-number]"
 
 # Code review
 
-Read `<svv-stack>/docs/conventions.md` before you start. It defines the verbs
-this skill uses.
+Read `<svv-stack>/docs/conventions.md` first. It defines the verbs this skill
+uses.
 
 ## Step 1: Understand the change
 
-- If a PR number was provided, check it out with `gh pr checkout <pr_number>`.
+- If given a PR number, check it out with `gh pr checkout <pr_number>`.
 - Pick the remote with the `remote` setting in
   [`workflow.md`](../../docs/workflow.md). Find its default branch with
   `git symbolic-ref --short refs/remotes/<remote>/HEAD`. If that fails, try
-  `main`, then `master`, then `trunk`.
-- Identify the base by running `git merge-base <remote>/<default-branch> HEAD`.
-- Run `git diff <base>...HEAD` to see all changes introduced by this branch.
-- Identify the purpose of the change from the commit messages
-  (`git log <base>..HEAD --oneline`) or the user's description.
+  `main`, `master`, then `trunk`.
+- Find the base with `git merge-base <remote>/<default-branch> HEAD`.
+- Run `git diff <base>...HEAD` to see the branch's changes.
+- Get the purpose from `git log <base>..HEAD --oneline` or the user's
+  description.
 
 ## Step 2: Review against these criteria
 
 ### Correctness
 
-- Existing invariants that the change violates. Highlight these.
-- Logic bugs, off-by-one errors, and wrong conditions.
-- Unhandled edge cases, null or undefined values, and empty collections.
-- Error handling that is missing, swallowed, or inconsistent.
+- Existing invariants the change violates. Highlight these.
+- Logic bugs, off-by-one errors, wrong conditions.
+- Unhandled edge cases, null or undefined values, empty collections.
+- Missing, swallowed, or inconsistent error handling.
 
 ### Consistency
 
-- Does the code match established patterns in the surrounding codebase?
-- Naming conventions for variables, functions, files, and components.
-- An abstraction level consistent with the rest of the module.
+- Match with established patterns in the surrounding code.
+- Naming of variables, functions, files, and components.
+- Abstraction level consistent with the module.
 
 ### Design and maintainability
 
-- Single responsibility: are functions or components doing too much?
+- Functions or components that do too much.
 - Duplicated logic that should be extracted or reused.
 - Obvious performance issues, such as N+1 queries or blocking calls.
 
@@ -50,24 +50,23 @@ this skill uses.
 
 ### Tests
 
-- Are the changes covered by tests?
-- Are existing tests still valid given the change?
-- Are obvious edge cases missing from the test suite?
+- Test coverage of the changes.
+- Existing tests that the change invalidates.
+- Obvious missing edge cases.
 
 ## Step 3: Independent validation
 
-Spawn a subagent on role `review`. Give it the findings from step 2, the base,
-and the diff range. Ask it to validate each finding against the code and to
-drop the ones that don't hold up. The validated findings form the output in
-step 4.
+Spawn a subagent on role `review`. Give it the step 2 findings, the base, and
+the diff range. Ask it to check each finding against the code and drop those
+that don't hold up. The surviving findings form the output.
 
 ## Step 4: Output
 
-Keep comments concise and clear.
+Keep comments concise.
 
-List the commits you considered first, with `git log --oneline <base>..HEAD`.
+List the commits first, with `git log --oneline <base>..HEAD`.
 
-Then report each issue by category, in this order: Correctness, Consistency,
+Then report issues by category, in this order: Correctness, Consistency,
 Design and maintainability, Security, Tests.
 
 #### Short issue summary
