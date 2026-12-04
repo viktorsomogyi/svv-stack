@@ -46,6 +46,21 @@ not full model IDs. Treat those aliases, and the values of the
 local command that lists other models, so ask the user to paste any other ID
 and mark it `unverified`. Offer the probe in the setup skill to check it.
 
+Claude Code can prompt for or refuse reads outside the working directories.
+That includes svv-stack's own docs in the plugin cache and the files in
+`~/.config/svv-stack/`. Read `permissions.additionalDirectories` in
+`~/.claude/settings.json`, or in `$CLAUDE_CONFIG_DIR/settings.json` if that
+variable is set. If the list lacks the absolute path of either folder, offer to
+add it:
+
+- The plugin cache: `~/.claude/plugins/cache/svv-stack`, which covers every
+  installed version.
+- The config folder: `~/.config/svv-stack`.
+
+Write absolute paths, not `~`. Change the settings file only if the user
+agrees, and keep its other keys as they are. The installer's
+`npx @viktorsomogyi/svv-stack allow-reads` command makes the same change.
+
 ## Paths
 
 | Neutral | Claude Code |

@@ -55,6 +55,14 @@ Use `status` to see what's installed, `uninstall` to remove it, and
 `--dry-run` to preview any command. `uninstall --purge` also deletes
 `~/.svv-stack`. Rerun `install` to update.
 
+Claude Code prompts before a skill reads a file outside your working
+directories, and svv-stack's docs live in the plugin cache. After it installs
+for Claude Code, the installer offers to add the plugin cache
+(`~/.claude/plugins/cache/svv-stack`) and `~/.config/svv-stack` to
+`permissions.additionalDirectories` in `~/.claude/settings.json`. Pass
+`--allow-reads` to skip the question, or run `allow-reads` on its own later.
+`uninstall` removes both entries.
+
 For Cursor, link the repo with
 `ln -s <repo> ~/.cursor/plugins/local/svv-stack`.
 

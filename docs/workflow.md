@@ -3,8 +3,8 @@
 Some skills make choices that depend on the user or the project, such as the
 git remote, the branch prefix, and where worktrees live. Read
 `~/.config/svv-stack/workflow.toml` when a skill tells you to. Every key is
-optional. If the file or a key is missing, use the default in the following
-table.
+optional. If the file or a key is missing, or the harness refuses the read, use
+the default in the following table.
 
 ```toml
 # svv-stack workflow settings. Edit by hand. Every key is optional.

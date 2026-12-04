@@ -69,6 +69,9 @@ line, one line per role, and an `unverified` list of roles no source or probe
 confirmed. Create `~/.config/svv-stack/` if needed. The same answers always
 produce the same file.
 
+If your adapter's setup section names a way to let the harness read
+svv-stack's files without a prompt, offer it now.
+
 ## 7. Offer the other harnesses
 
 Ask which other harnesses should load svv-stack. For each one picked, give the

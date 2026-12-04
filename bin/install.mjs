@@ -4,11 +4,17 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = os.homedir();
 const STABLE = path.resolve(process.env.SVV_STACK_HOME || path.join(HOME, '.svv-stack'));
+const CLAUDE_HOME = path.resolve(process.env.CLAUDE_CONFIG_DIR || path.join(HOME, '.claude'));
+const CLAUDE_SETTINGS = path.join(CLAUDE_HOME, 'settings.json');
+// Claude Code refuses or prompts for reads outside the working directories.
+// Skills read the plugin's docs from its cache and the user's config folder.
+const READ_DIRS = [path.join(CLAUDE_HOME, 'plugins', 'cache', 'svv-stack'), path.join(HOME, '.config', 'svv-stack')];
 const PREFIX = 'svv-stack-';
 const MARKER = '.svv-stack-owned';
 const SHIPPED = ['skills', 'agents', 'docs', 'licenses', 'plugin.json', '.claude-plugin', '.cursor-plugin', 'README.md', 'package.json'];
@@ -20,6 +26,9 @@ Commands:
   install      Install or update svv-stack (default).
   uninstall    Remove what install created.
   status       Show what is installed.
+  allow-reads  Let Claude Code read svv-stack's files without a prompt. Adds
+               the plugin cache and ~/.config/svv-stack to
+               permissions.additionalDirectories in ${CLAUDE_SETTINGS}.
 
 Options:
   --harness <list>   Comma-separated: claude, codex, opencode, or all.
@@ -27,12 +36,13 @@ Options:
   --scope <scope>    user (default), project, or local. For codex and opencode,
                      project and local both mean the current directory.
   --dry-run          Print what would change and change nothing.
+  --allow-reads      With install: run allow-reads without asking.
   --purge            With uninstall: also delete ${STABLE}.
   -h, --help         Show this help.
 `;
 
 function parse(argv) {
-  const o = { cmd: 'install', harness: null, scope: 'user', dryRun: false, purge: false };
+  const o = { cmd: 'install', harness: null, scope: 'user', dryRun: false, purge: false, allowReads: false };
   const args = [...argv];
   if (args[0] && !args[0].startsWith('-')) o.cmd = args.shift();
   while (args.length) {
@@ -41,10 +51,11 @@ function parse(argv) {
     else if (a === '--scope') o.scope = args.shift();
     else if (a === '--dry-run') o.dryRun = true;
     else if (a === '--purge') o.purge = true;
+    else if (a === '--allow-reads') o.allowReads = true;
     else if (a === '-h' || a === '--help') o.cmd = 'help';
     else fail(`Unknown option: ${a}`);
   }
-  if (!['install', 'uninstall', 'status', 'help'].includes(o.cmd)) fail(`Unknown command: ${o.cmd}`);
+  if (!['install', 'uninstall', 'status', 'allow-reads', 'help'].includes(o.cmd)) fail(`Unknown command: ${o.cmd}`);
   if (!['user', 'project', 'local'].includes(o.scope)) fail(`Unknown scope: ${o.scope}`);
   return o;
 }
@@ -180,6 +191,61 @@ function removeClaude(o) {
   if (!o.dryRun && !onPath('claude')) return;
   claude(['plugin', 'uninstall', 'svv-stack@svv-stack', '--scope', o.scope], o);
   claude(['plugin', 'marketplace', 'remove', 'svv-stack'], o);
+  editReadDirs(o, false);
+}
+
+// Returns the parsed settings, {} when the file is missing, or null when it
+// can't be parsed, so a hand-edited file is never overwritten.
+function readSettings() {
+  if (!fs.existsSync(CLAUDE_SETTINGS)) return {};
+  try {
+    const s = JSON.parse(fs.readFileSync(CLAUDE_SETTINGS, 'utf8'));
+    return s && typeof s === 'object' && !Array.isArray(s) ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+// Adds READ_DIRS to permissions.additionalDirectories, or removes them.
+function editReadDirs(o, add) {
+  const settings = readSettings();
+  if (!settings) {
+    console.warn(`Skip ${CLAUDE_SETTINGS}: it isn't valid JSON. ${add ? 'Add' : 'Remove'} these in permissions.additionalDirectories by hand:\n  ${READ_DIRS.join('\n  ')}`);
+    return;
+  }
+  const perms = settings.permissions && typeof settings.permissions === 'object' ? settings.permissions : {};
+  const dirs = Array.isArray(perms.additionalDirectories) ? perms.additionalDirectories : [];
+  const next = add ? [...dirs, ...READ_DIRS.filter((d) => !dirs.includes(d))] : dirs.filter((d) => !READ_DIRS.includes(d));
+  const changed = add ? READ_DIRS.filter((d) => !dirs.includes(d)) : dirs.filter((d) => READ_DIRS.includes(d));
+  if (!changed.length) {
+    if (add) console.log(`Claude Code can already read svv-stack's files: ${CLAUDE_SETTINGS} lists them.`);
+    return;
+  }
+  const verb = add ? (o.dryRun ? 'Would add' : 'Add') : o.dryRun ? 'Would remove' : 'Remove';
+  console.log(`${verb} in permissions.additionalDirectories of ${CLAUDE_SETTINGS}:\n  ${changed.join('\n  ')}`);
+  if (o.dryRun) return;
+  if (next.length) perms.additionalDirectories = next;
+  else delete perms.additionalDirectories;
+  if (Object.keys(perms).length) settings.permissions = perms;
+  else delete settings.permissions;
+  fs.mkdirSync(CLAUDE_HOME, { recursive: true });
+  const tmp = `${CLAUDE_SETTINGS}.svv-stack-tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(settings, null, 2)}\n`);
+  fs.renameSync(tmp, CLAUDE_SETTINGS);
+}
+
+async function offerReadDirs(o) {
+  if (o.allowReads) return editReadDirs(o, true);
+  const settings = readSettings();
+  const dirs = settings?.permissions?.additionalDirectories;
+  if (Array.isArray(dirs) && READ_DIRS.every((d) => dirs.includes(d))) return;
+  const hint = `Claude Code prompts before skills read files outside your working directories,\nincluding svv-stack's docs and models file. To allow those reads, run:\n  npx @viktorsomogyi/svv-stack allow-reads`;
+  if (o.dryRun || !process.stdin.isTTY) return console.log(`\n${hint}`);
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question(`\nLet Claude Code read svv-stack's files without a prompt? This adds\n  ${READ_DIRS.join('\n  ')}\nto permissions.additionalDirectories in ${CLAUDE_SETTINGS}. [y/N] `);
+  rl.close();
+  if (/^y(es)?$/i.test(answer.trim())) editReadDirs(o, true);
+  else console.log('Left the settings as they are. Run allow-reads later to change that.');
 }
 
 function status(harnesses, o) {
@@ -187,7 +253,9 @@ function status(harnesses, o) {
   for (const h of harnesses) {
     if (h === 'claude') {
       const r = onPath('claude') ? spawnSync('claude', ['plugin', 'list'], { encoding: 'utf8' }) : null;
-      console.log(`claude: ${r && r.stdout.includes('svv-stack') ? 'installed' : 'not installed'}`);
+      const dirs = readSettings()?.permissions?.additionalDirectories;
+      const reads = Array.isArray(dirs) && READ_DIRS.every((d) => dirs.includes(d)) ? 'allowed' : 'not allowed (run allow-reads)';
+      console.log(`claude: ${r && r.stdout.includes('svv-stack') ? 'installed' : 'not installed'}, reads ${reads}`);
     } else {
       const base = skillsDir(h, o.scope);
       const n = fs.existsSync(base) ? fs.readdirSync(base).filter((x) => x.startsWith(PREFIX) && owned(path.join(base, x))).length : 0;
@@ -199,12 +267,15 @@ function status(harnesses, o) {
 const o = parse(process.argv.slice(2));
 if (o.cmd === 'help') {
   console.log(USAGE);
+} else if (o.cmd === 'allow-reads') {
+  editReadDirs(o, true);
 } else {
   const harnesses = pickHarnesses(o.harness);
   if (o.cmd === 'status') status(harnesses, o);
   else if (o.cmd === 'install') {
     installStable(o);
     for (const h of harnesses) h === 'claude' ? installClaude(o) : installSkills(h, o);
+    if (harnesses.includes('claude')) await offerReadDirs(o);
     console.log(`\nDone. Run ${harnesses.includes('claude') ? 'svv-stack:setup' : 'the svv-stack-setup skill'} once to write the models file.`);
   } else {
     for (const h of harnesses) h === 'claude' ? removeClaude(o) : removeSkills(h, o);

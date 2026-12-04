@@ -8,7 +8,9 @@ that model resolves the same role to the same model.
 
 The `svv-stack:setup` skill writes `~/.config/svv-stack/models.toml`. Read it
 when a skill tells you to spawn a subagent on a role. If the file or the role's
-line is missing, use the role's default from the following table.
+line is missing, use the role's default from the following table. If the
+harness refuses the read, also use the defaults, and tell the user once that
+`svv-stack:setup` can let the harness read the folder.
 
 ```toml
 # svv-stack model routing. Written by svv-stack:setup. Rerun it to change.
