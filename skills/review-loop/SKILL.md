@@ -38,7 +38,8 @@ Repeat until a review round comes back clean:
 
 1. Spawn a new subagent on role `review` that runs the `code-review` skill on
    `HEAD`. Use a new one each round, so the review isn't anchored on your
-   reasoning or the previous round.
+   reasoning or the previous round. The skill has a `verify` subagent check its
+   findings, so every finding you collect has been independently validated.
 2. Collect the findings to address:
    - Every Correctness finding, at any severity.
    - Every outdated or stale finding, in any category and at any severity, such

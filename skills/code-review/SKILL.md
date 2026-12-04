@@ -56,7 +56,7 @@ uses.
 
 ## Step 3: Independent validation
 
-Spawn a subagent on role `review`. Give it the step 2 findings, the base, and
+Spawn a subagent on role `verify`. Give it the step 2 findings, the base, and
 the diff range. Ask it to check each finding against the code and drop those
 that don't hold up. The surviving findings form the output.
 
