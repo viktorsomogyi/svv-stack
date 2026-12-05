@@ -36,6 +36,10 @@ agent definition. Resolve a role in this order:
 
 For an `inherit` value, use the built-in `general` subagent.
 
+An `svv-stack-<role>` agent fixes its effort, so it can't run one step higher or
+lower. For a stepped spawn, use step 2 with the stepped effort. If you can't,
+spawn the role's agent and say that the step didn't apply.
+
 The default nesting depth is one, so a subagent can't spawn another. When a
 skill that runs as a subagent needs to spawn one, such as `code-review` inside
 `review-loop`, follow the inline fallback in

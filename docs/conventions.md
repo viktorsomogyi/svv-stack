@@ -25,6 +25,7 @@ harness once per session:
 | Verb in a skill | Meaning |
 | --- | --- |
 | Spawn a subagent on role `<role>` | Start a fresh agent with no context from this conversation, on the model that the `<role>` line in the models file names. See [`models.md`](models.md). Give it a complete brief: the goal, file paths, the base commit or diff range, and what to report back. |
+| Spawn a subagent on role `<role>`, one step higher or one step lower | Spawn a subagent on role `<role>`, with the role's effort moved one step. See the effort steps in [`models.md`](models.md). |
 | Spawn the `<name>` agent | Spawn a subagent whose instructions are `<svv-stack>/agents/<name>.md`. Its role is in that file's `role` frontmatter field. |
 | Run the `<name>` skill | Follow `<svv-stack>/skills/<name>/SKILL.md`. Users invoke it as `svv-stack:<name>` where the harness namespaces plugin skills. |
 | Ask the user | Ask one clear question and wait. Offer choices when the answer is one of a few options. |
