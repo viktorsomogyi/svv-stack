@@ -15,14 +15,14 @@ Find real bugs, minimize false positives, and account for unreviewed code. Defau
 ### Agent routing
 | Work | Role |
 |---|---|
-| Inventory & mechanical deduplication | `collate` |
+| Inventory & mechanical deduplication | `inventory` |
 | Routine hunters | `explore` |
 | Complex or high-risk hunters | `investigate` |
 | Routine verifiers | `verify` |
 | Critical or disputed verifiers | `investigate` |
 | Unresolved disagreements | A fresh `investigate`, or a targeted test |
 
-The orchestrator runs on the session model and makes the final judgment, so run audits from a flagship session. Escalate by complexity, impact or conflicting evidence: use `investigate` instead of `explore` for risky slices, and instead of `verify` for critical or disputed claims. If an `investigate` hunter found the claim, verify it with a fresh `verify` subagent or a targeted test instead, so the verifier runs on a different model. `collate` agents must not discard substantive findings. Use native independent agents where available; otherwise perform separately scoped sequential passes and disclose **single-context fallback**, not independent verification.
+The orchestrator runs on the session model and makes the final judgment, so run audits from a flagship session. Escalate by complexity, impact or conflicting evidence: use `investigate` instead of `explore` for risky slices, and instead of `verify` for critical or disputed claims. If an `investigate` hunter found the claim, verify it with a fresh `verify` subagent or a targeted test instead, so the verifier runs on a different model. `inventory` agents must not discard substantive findings. Use native independent agents where available; otherwise perform separately scoped sequential passes and disclose **single-context fallback**, not independent verification.
 
 ## 2. HUNT
 Launch fresh read-only hunters in bounded parallel batches, without sharing hypotheses. Give each its slice, revision, risk lens and constraints.
