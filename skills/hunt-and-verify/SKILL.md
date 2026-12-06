@@ -20,19 +20,18 @@ Find real bugs, minimize false positives, and account for unreviewed code. Defau
 | Routine hunters | `explore` |
 | Complex or high-risk hunters | `investigate` |
 | Routine verifiers | `verify` |
-| Critical or disputed verifiers | `verify`, one step higher |
-| Unresolved disagreements | A fresh `verify`, one step higher than the last check, or a targeted test |
+| Verifiers for high or critical, or disputed, claims | `verify`, one step higher |
 
-The orchestrator runs on the session model and makes the final judgment, so run audits from a flagship session.
+The orchestrator runs on the session model and makes the final judgment.
 
-Hunt a slice with `investigate` instead of `explore` when at least one of these holds, in any mode:
+Hunt a slice with `investigate` instead of `explore` when at least one of these holds:
 - It crosses a trust boundary: authentication, authorization, parsing untrusted input, cryptography or secrets.
 - It has concurrency or distributed state: locks, async ordering, retries, replication or transactions.
 - It owns durable data: persistence, migrations, or on-disk or wire formats.
 - A defect in it would be high or critical under the severity criteria.
 - It is a later wave that follows a deferred lead or a cross-boundary gap.
 
-Verify a claim one step higher when its proposed severity is high or critical, or when hunters or verifiers disagree about it. `inventory` agents must not discard substantive findings. Use native independent agents where available; otherwise perform separately scoped sequential passes and disclose **single-context fallback**, not independent verification.
+`inventory` agents must not discard substantive findings. Use native independent agents where available; otherwise perform separately scoped sequential passes and disclose **single-context fallback**, not independent verification.
 
 ## 2. HUNT
 Launch fresh read-only hunters in bounded parallel batches, without sharing hypotheses. Give each its slice, revision, risk lens and constraints.

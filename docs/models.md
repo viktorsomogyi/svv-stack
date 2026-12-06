@@ -53,7 +53,7 @@ role on the session model.
 | `explore` | Breadth-first, read-only discovery that returns candidates with evidence, such as routine bug hunts and codebase sweeps. | `claude-sonnet-5-5 medium` |
 | `investigate` | Deep, read-only discovery in complex or high-risk code. Use the most capable model. | `claude-fable-5-2 high` |
 | `cleanup` | Mechanical edits to a diff or a set of files, such as stripping comments. | `claude-opus-5-5 medium` |
-| `inventory` | Read-only bookkeeping that changes no code, such as building file inventories and merging duplicate findings. Use a cheap model. | `claude-haiku-5-5 high` |
+| `inventory` | Read-only bookkeeping, such as building file inventories and merging duplicate findings. Use a cheap model. | `claude-haiku-5-5 high` |
 
 `review` and `verify` are separate roles so that the work can run on different
 models. The same model that wrote a finding tends to confirm it. Where you can
@@ -71,10 +71,9 @@ it, `medium` lowers it one step, and `small` lowers it two steps. An effort at
 
 ## Effort steps
 
-A skill can spawn a role one step higher or one step lower than its effort, for
-work that is harder or more routine than the role's usual work. Start from the
-role's effort after the budget, then move it one step along the ladder. An
-effort at `xhigh` stays at `xhigh` when raised, and an effort at `low` stays at
-`low` when lowered. The model doesn't change. `inherit` values don't change.
+A skill can spawn a role one step higher or one step lower than its effort.
+Start from the role's effort after the budget, then move it one step along the
+ladder. The step stops at `low` and `xhigh`. The model doesn't change, and
+`inherit` values don't change.
 
 Wherever an adapter uses the role's effort, use the stepped effort instead.
