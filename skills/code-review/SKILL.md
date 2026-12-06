@@ -12,6 +12,8 @@ uses.
 ## Step 1: Understand the change
 
 - If given a PR number, check it out with `gh pr checkout <pr_number>`.
+- If the caller gives a base commit, use it as the base and skip the next two
+  steps.
 - Pick the remote with the `remote` setting in
   [`workflow.md`](../../docs/workflow.md). Find its default branch with
   `git symbolic-ref --short refs/remotes/<remote>/HEAD`. If that fails, try

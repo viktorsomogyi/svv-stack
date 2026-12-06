@@ -24,6 +24,8 @@ what you can't find.
 - The rejected alternatives, if any.
 - The tests that prove the change: the reproducing or feature tests, plus the
   other tests for the touched classes.
+- Optional: the base commit. If the caller gives one, every round reviews only
+  the changes from that commit to `HEAD`.
 
 ## Delegation
 
@@ -37,7 +39,7 @@ user questions, and commits yourself.
 Repeat until a review round comes back clean:
 
 1. Spawn a new subagent on role `review` that runs the `code-review` skill on
-   `HEAD`. Use a new one each round, so the review isn't anchored on your
+   `HEAD`, with the base commit if you have one. Use a new one each round, so the review isn't anchored on your
    reasoning or the previous round. The skill has a `verify` subagent check its
    findings, so every finding you collect has been independently validated.
 2. Collect the findings to address:

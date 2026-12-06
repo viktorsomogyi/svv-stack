@@ -1,7 +1,7 @@
 {
   "name": "svv-stack",
   "displayName": "svv-stack",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "description": "Harness-neutral agent workflows for reviewing, fixing, and delivering code, with per-role model routing.",
   "author": {
     "name": "Viktor Somogyi-Vass"

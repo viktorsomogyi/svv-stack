@@ -58,5 +58,5 @@ Reconcile coverage; retry failed work once if affordable, and run follow-up hunt
 
 Report confirmed bugs by severity and evidence strength: location, trigger, impact, verification (reproduced vs static), minimal fix and regression test. Separately report refuted/inconclusive candidates, reconciled counts, reviewed/partial/unreviewed slices, exclusions, actual tests/results and verification mode. Never claim exhaustive correctness or fabricate evidence.
 
-Do not change tracked files, install dependencies, access secrets, commit, deploy or run destructive/live tests without authorization. If fixes are requested, preserve baseline evidence, make targeted changes with regression tests and independently verify fixes where possible.
+Do not change tracked files, install dependencies, access secrets, commit, deploy or run destructive/live tests without authorization. If fixes are requested, preserve baseline evidence and run the `fix-bug` skill on each confirmed bug, highest severity first, with the finding as the bug.
 

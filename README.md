@@ -22,7 +22,8 @@ each kind of work to a model.
 | `svv-stack:setup` | Pick a model per role from what your harness can spawn and write the models file. |
 | `svv-stack:code-review` | Review a branch or PR and have an independent reviewer validate every finding. |
 | `svv-stack:review-loop` | Run review and fix rounds until a review comes back clean. |
-| `svv-stack:deliver-bugfix` | Take a bug from an issue tracker to a draft PR: reproduce, fix, review, and open the PR. |
+| `svv-stack:fix-bug` | Fix a bug that's already been found, such as a `hunt-and-verify` finding: reproduce, fix, review, and commit. No ticket or PR needed. |
+| `svv-stack:deliver-bugfix` | Take a bug from an issue tracker to a draft PR: read the ticket, run `fix-bug`, and open the PR. |
 | `svv-stack:domain-modeling` | Sharpen domain language and relationships while designing, test concrete scenarios, and maintain the glossary and ADRs. |
 | `svv-stack:software-design` | Guard module responsibilities, interfaces, and dependencies before and during larger changes, and assess holistic design during review. |
 
@@ -33,9 +34,9 @@ change, and a deletion test for abstractions. It uses KISS, YAGNI, DRY, separati
 of concerns, cohesion and coupling, composition, Law of Demeter, and SOLID to
 check the affected module graph, with optional dependency and testing guidance.
 It calls for a short design brief before larger structural changes and checks
-for drift during implementation. `deliver-bugfix` invokes its design mode for
-structural fixes; `code-review` invokes its read-only review mode, including for
-reviews run by `review-loop` and `deliver-bugfix`.
+for drift during implementation. `fix-bug` invokes its design mode for
+structural fixes, including when `deliver-bugfix` runs it; `code-review` invokes
+its read-only review mode, including for reviews run by `review-loop`.
 
 Invoke `svv-stack:software-design` to request it explicitly. Its description
 also asks agents to use it proactively when work changes module responsibilities
