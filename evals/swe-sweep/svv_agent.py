@@ -29,6 +29,26 @@ class SvvStackClaudeCode(ClaudeCode):
     def name() -> str:
         return "claude-code-svv-stack"
 
+    async def install(self, environment) -> None:
+        # Harbor installs nodejs and npm everywhere, but only its Alpine path uses
+        # them, and old Debian task images don't ship npm.
+        alpine = await environment.exec(command="command -v apk", user="root")
+        if alpine.return_code == 0 or await self._installed_claude_satisfies_version(environment):
+            await super().install(environment)
+            return
+        await self.ensure_system_dependencies(environment, ("curl", "bash", "procps"))
+        version = f" {self._version}" if self._version else ""
+        await self.exec_as_agent(
+            environment,
+            command=(
+                "set -euo pipefail; "
+                "curl -fsSL https://downloads.claude.ai/claude-code-releases/bootstrap.sh"
+                f" | bash -s --{version} && "
+                "echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc && "
+                'export PATH="$HOME/.local/bin:$PATH" && claude --version'
+            ),
+        )
+
     def build_cli_flags(self) -> str:
         return f"{super().build_cli_flags()} --plugin-dir {REMOTE_PLUGIN_DIR}".strip()
 
