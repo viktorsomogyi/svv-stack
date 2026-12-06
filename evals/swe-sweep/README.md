@@ -1,0 +1,118 @@
+# Evaluate svv-stack with SWE-sweep
+
+[SWE-sweep](https://github.com/facebookresearch/swe-sweep) drops an agent into a
+repository at a buggy commit with no hints and scores how many of the planted
+bugs it fixes. The score is the hidden tests that pass, and it drops to zero if
+any visible test regresses. This folder runs a SWE-sweep task in
+[Harbor](https://github.com/harbor-framework/harbor) with Claude Code, with the
+svv-stack plugin loaded and the `hunt-and-verify` and `deliver-bugfix` skills
+driving the work.
+
+The default task is `swe-sweep__pulsar`: Apache Pulsar at `v2.10.1`, 19
+accepted bugs, a 12-hour agent budget, and a Maven test suite.
+
+## Files
+
+| File | Purpose |
+| --- | --- |
+| `run.sh` | Clones and syncs SWE-sweep, stages the plugin, and starts `harbor run`. |
+| `svv_agent.py` | A Harbor agent that extends Harbor's `claude-code` agent. It uploads the plugin to `/opt/svv-stack`, starts `claude` with `--plugin-dir`, and installs your `models.toml`. |
+| `prompt.md.j2` | Wraps the task's instruction. It tells the agent to run `hunt-and-verify`, then `deliver-bugfix` on each confirmed bug, with headless and offline overrides. |
+
+## Prerequisites
+
+- Docker, through Colima on macOS. The task asks for 16 vCPU, 64 GiB of memory,
+  and 100 GiB of disk per sandbox. `run.sh` caps the CPU and memory requests at
+  what the Docker VM has. The Pulsar image is large, so give the VM room:
+
+  ```bash
+  colima stop
+  colima start --cpu 12 --memory 48 --disk 200
+  ```
+
+  Colima can grow a disk but can't shrink it.
+- [`uv`](https://docs.astral.sh/uv/). `run.sh` runs `uv sync` in the SWE-sweep
+  checkout. That pins the Harbor revision SWE-sweep needs.
+- Anthropic credentials, exported in your shell:
+  - `ANTHROPIC_API_KEY`, or
+  - `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, plus
+    `CLAUDE_FORCE_OAUTH=1`.
+
+## Run it
+
+Run every command from the svv-stack repository root.
+
+1. Check the environment with the oracle. It applies each gold fix in turn and
+   needs no credentials. The first run builds the Pulsar image, which takes an
+   hour or more:
+
+   ```bash
+   evals/swe-sweep/run.sh oracle
+   ```
+
+   Expect a reward of `1.0`. A `grader_failed` of `1` means the environment
+   drifted, not that a fix failed.
+
+2. Run Claude Code with svv-stack:
+
+   ```bash
+   evals/swe-sweep/run.sh svv
+   ```
+
+3. Optional: run plain Claude Code on the same model as a baseline:
+
+   ```bash
+   evals/swe-sweep/run.sh vanilla
+   ```
+
+Extra arguments go straight to `harbor run`, such as `--dry-run` or
+`--ak max_budget_usd=200`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TASK` | `pulsar` | The task name, without the `swe-sweep__` prefix. |
+| `MODEL` | `anthropic/claude-opus-5-5` | The session model. |
+| `SWE_SWEEP_DIR` | `~/dev/github/facebookresearch/swe-sweep` | The SWE-sweep checkout. `run.sh` clones it if it's missing. |
+| `JOBS_DIR` | `evals/swe-sweep/jobs` | Where Harbor writes results. |
+| `CPUS`, `MEMORY_MB` | The Docker VM's, capped at 16 and 64 GiB | Sandbox resources. |
+| `SVV_MODELS_TOML` | `~/.config/svv-stack/models.toml` | The role routing to install in the sandbox. If the file is missing, the skills use their defaults. |
+
+## Read the results
+
+Each trial writes `verifier/reward.json` under `JOBS_DIR`, with `reward`,
+`n_resolved`, `n_subtasks`, and `n_regressions`. The agent's transcript is in
+`agent/claude-code.txt`, and the session files are under `agent/sessions/`.
+Score a job folder with:
+
+```bash
+cd ~/dev/github/facebookresearch/swe-sweep
+uv run sweep info /path/to/svv-stack/evals/swe-sweep/jobs --per-task
+```
+
+## How the skills are adapted
+
+`deliver-bugfix` expects a ticket, a user, a git remote, and a pull request.
+The benchmark has none of them, so `prompt.md.j2` overrides it:
+
+- The verified `hunt-and-verify` finding is the ticket, keyed `HV-<n>`.
+- Every point where a skill would ask the user takes the recommended option
+  instead. A bug that trips the complexity gate is skipped.
+- The work happens in place in `/pulsar`, with no worktrees, fetches, pushes,
+  or pull requests. The grader diffs the working tree against the `baseline`
+  tag. `deliver-bugfix` ends after step 9.
+- `review-loop` reviews only the latest commit.
+- Reproducing tests go in new test classes, because the benchmark forbids
+  editing existing tests.
+
+The run tests the skills' bug-finding and fixing stages, not the ticket
+intake, the user stop points, or opening the PR.
+
+## Cost and time
+
+The agent phase can use the full 12 hours. Subagents from `hunt-and-verify`
+and `review-loop` multiply the token use, so cap the spend with
+`--ak max_budget_usd=<n>` on a first run. The visible Pulsar suite can take up
+to 4 hours in the verifier.
+
+The tasks ship their hidden tests and gold fixes. Don't let them leak into
+svv-stack's skills.

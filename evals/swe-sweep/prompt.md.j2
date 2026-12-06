@@ -1,0 +1,40 @@
+{{ instruction }}
+
+## How to work
+
+The svv-stack plugin is loaded for this session. Find and fix bugs with its
+skills, in this order:
+
+1. Run the test suite first and record which pre-existing tests fail, as the
+   task requires. Keep that list for every later step.
+2. Run the `svv-stack:hunt-and-verify` skill in deep mode over the whole
+   repository. You're authorized to fix what it confirms, but fixes go through
+   step 3, not through the hunt.
+3. For each confirmed bug, highest severity first, run the
+   `svv-stack:deliver-bugfix` skill with the verified finding as the ticket.
+4. When every confirmed bug is handled and time remains, run another
+   `svv-stack:hunt-and-verify` wave over the slices the report lists as
+   partial or unreviewed, then repeat step 3.
+
+This run is headless and offline, so adapt the skills as follows. These rules
+override the skills where they conflict.
+
+- No user is present. Wherever a skill says to ask the user, wait for a
+  choice, or stop and present alternatives, pick the option you'd recommend,
+  note why in the running log, and continue. If the complexity gate in
+  deliver-bugfix trips, skip that bug instead of asking.
+- No issue tracker exists. The hunt-and-verify finding (location, trigger,
+  expected and actual behavior, evidence) is the ticket. Use `HV-<n>` as the
+  issue key.
+- Work in `/pulsar` on its current branch. Don't create worktrees or
+  branches: the grader reads only the `/pulsar` working tree, diffed against
+  the `baseline` tag. Don't fetch, push, or open pull requests. End
+  deliver-bugfix after step 9 and skip step 10.
+- Run the `svv-stack:review-loop` skill on the latest commit only
+  (`HEAD~1..HEAD`), not on every fix since `baseline`.
+- Don't edit or delete pre-existing tests. Put each reproducing test in a new
+  test class next to the class's existing tests.
+- Before you commit a fix, run the tests of every module it touches. If a test
+  that passed in step 1 now fails, drop the fix and move on.
+- Keep going bug by bug until the time runs out. Don't stop to summarize while
+  confirmed bugs remain unfixed.
