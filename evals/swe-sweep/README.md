@@ -16,7 +16,7 @@ accepted bugs, a 12-hour agent budget, and a Maven test suite.
 | File | Purpose |
 | --- | --- |
 | `run.sh` | Clones and syncs SWE-sweep, stages the plugin, and starts `harbor run`. |
-| `svv_agent.py` | A Harbor agent that extends Harbor's `claude-code` agent. It uploads the plugin to `/opt/svv-stack`, starts `claude` with `--plugin-dir`, and installs your `models.toml`. |
+| `svv_agent.py` | Two Harbor agents that extend Harbor's `claude-code` agent. `ClaudeCodeEval` installs Claude Code without npm and can authenticate to a gateway. `SvvStackClaudeCode` also uploads the plugin to `/opt/svv-stack`, starts `claude` with `--plugin-dir`, and installs your `models.toml`. |
 | `prompt.md.j2` | Wraps the task's instruction. It tells the agent to run `hunt-and-verify`, then `fix-bug` on each confirmed bug, with the rules the benchmark needs. |
 
 ## Prerequisites
@@ -33,8 +33,11 @@ accepted bugs, a 12-hour agent budget, and a Maven test suite.
   Colima can grow a disk but can't shrink it.
 - [`uv`](https://docs.astral.sh/uv/). `run.sh` runs `uv sync` in the SWE-sweep
   checkout. That pins the Harbor revision SWE-sweep needs.
-- Anthropic credentials, exported in your shell:
-  - `ANTHROPIC_API_KEY`, or
+- Model access, one of:
+  - The Aiven AI Gateway. Run `avn-aig setup claude` once. It saves the key to
+    `~/.config/aiven/ai-gateway-key`, and `run.sh` uses it when neither of the
+    following variables is set. See [Use the Aiven AI Gateway](#use-the-aiven-ai-gateway).
+  - `ANTHROPIC_API_KEY`, exported in your shell.
   - `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, plus
     `CLAUDE_FORCE_OAUTH=1`.
 
@@ -71,11 +74,42 @@ Extra arguments go straight to `harbor run`, such as `--dry-run` or
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `TASK` | `pulsar` | The task name, without the `swe-sweep__` prefix. |
-| `MODEL` | `anthropic/claude-opus-5-5` | The session model. |
+| `MODEL` | `anthropic/claude-opus-5-5`, or `claude-opus-5-5[1m]` through the gateway | The session model. |
+| `AUTH` | `auto` | `api`, `gateway`, or `auto`. `auto` picks `api` when `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is set, otherwise `gateway` when the key file exists. |
+| `GATEWAY_URL` | `https://ai.aiven.io` | The gateway's Anthropic-compatible endpoint. |
+| `GATEWAY_KEY_FILE` | `~/.config/aiven/ai-gateway-key` | The file that holds the gateway key. |
+| `GATEWAY_INVESTIGATE` | `claude-opus-5-5 high` | The model for the `investigate` role through the gateway. |
 | `SWE_SWEEP_DIR` | `~/dev/github/facebookresearch/swe-sweep` | The SWE-sweep checkout. `run.sh` clones it if it's missing. |
 | `JOBS_DIR` | `evals/swe-sweep/jobs` | Where Harbor writes results. |
 | `CPUS`, `MEMORY_MB` | The Docker VM's, capped at 16 and 64 GiB | Sandbox resources. |
 | `SVV_MODELS_TOML` | `~/.config/svv-stack/models.toml` | The role routing to install in the sandbox. If the file is missing, the skills use their defaults. |
+
+## Use the Aiven AI Gateway
+
+`avn-aig claude` starts Claude Code with the gateway's base URL, an
+`apiKeyHelper` that reads the key file, and model aliases for the gateway's
+models. `run.sh` sets up the same thing in the sandbox:
+
+- It uploads the key file to `/opt/svv-gateway/key` with mode `0600` and passes
+  `apiKeyHelper` through `--settings`. The key isn't in any environment
+  variable, argument, or Harbor job file.
+- It sets `ANTHROPIC_BASE_URL` and adds the gateway host to the sandbox's
+  egress allowlist.
+- It maps the `opus`, `sonnet`, `haiku`, and `fable` aliases as `avn-aig` does.
+  It also removes the `CLAUDE_CODE_SUBAGENT_MODEL` that Harbor sets for a
+  custom base URL, because that variable would put every subagent on the
+  session model and ignore svv-stack's role routing.
+- The gateway has no Fable model, so the installed `models.toml` sets the
+  `investigate` role to `GATEWAY_INVESTIGATE`.
+
+To check the setup without spending tokens, point `GATEWAY_KEY_FILE` at a
+dummy key and run a small task. The trial should stop with a 401 from the
+gateway:
+
+```bash
+printf 'dummy\n' > /tmp/dummy-key
+GATEWAY_KEY_FILE=/tmp/dummy-key TASK=black evals/swe-sweep/run.sh svv
+```
 
 ## Read the results
 
