@@ -5,7 +5,7 @@ repository at a buggy commit with no hints and scores how many of the planted
 bugs it fixes. The score is the hidden tests that pass, and it drops to zero if
 any visible test regresses. This folder runs a SWE-sweep task in
 [Harbor](https://github.com/harbor-framework/harbor) with Claude Code, with the
-svv-stack plugin loaded and the `hunt-and-verify` and `deliver-bugfix` skills
+svv-stack plugin loaded and the `hunt-and-verify` and `fix-bug` skills
 driving the work.
 
 The default task is `swe-sweep__pulsar`: Apache Pulsar at `v2.10.1`, 19
@@ -17,7 +17,7 @@ accepted bugs, a 12-hour agent budget, and a Maven test suite.
 | --- | --- |
 | `run.sh` | Clones and syncs SWE-sweep, stages the plugin, and starts `harbor run`. |
 | `svv_agent.py` | A Harbor agent that extends Harbor's `claude-code` agent. It uploads the plugin to `/opt/svv-stack`, starts `claude` with `--plugin-dir`, and installs your `models.toml`. |
-| `prompt.md.j2` | Wraps the task's instruction. It tells the agent to run `hunt-and-verify`, then `deliver-bugfix` on each confirmed bug, with headless and offline overrides. |
+| `prompt.md.j2` | Wraps the task's instruction. It tells the agent to run `hunt-and-verify`, then `fix-bug` on each confirmed bug, with the rules the benchmark needs. |
 
 ## Prerequisites
 
@@ -89,23 +89,22 @@ cd ~/dev/github/facebookresearch/swe-sweep
 uv run sweep info /path/to/svv-stack/evals/swe-sweep/jobs --per-task
 ```
 
-## How the skills are adapted
+## How the skills run
 
-`deliver-bugfix` expects a ticket, a user, a git remote, and a pull request.
-The benchmark has none of them, so `prompt.md.j2` overrides it:
+`fix-bug` is the core of `deliver-bugfix` without the ticket, worktree, and pull
+request, so it fits the benchmark as it is. `prompt.md.j2` adds only what the
+benchmark needs:
 
-- The verified `hunt-and-verify` finding is the ticket, keyed `HV-<n>`.
-- Every point where a skill would ask the user takes the recommended option
-  instead. A bug that trips the complexity gate is skipped.
-- The work happens in place in `/pulsar`, with no worktrees, fetches, pushes,
-  or pull requests. The grader diffs the working tree against the `baseline`
-  tag. `deliver-bugfix` ends after step 9.
-- `review-loop` reviews only the latest commit.
+- The verified `hunt-and-verify` finding is the bug, with `HV-<n>` as the ID.
+- `fix-bug` decides on its own: it takes the recommended approach, and it skips
+  a bug that trips the complexity gate.
+- The work happens in place in `/pulsar`, with no branches, fetches, or pushes.
+  The grader diffs the working tree against the `baseline` tag.
 - Reproducing tests go in new test classes, because the benchmark forbids
   editing existing tests.
 
-The run tests the skills' bug-finding and fixing stages, not the ticket
-intake, the user stop points, or opening the PR.
+The run tests the bug-finding and fixing stages, not the ticket intake, the
+user stop points, or opening the PR.
 
 ## Cost and time
 
