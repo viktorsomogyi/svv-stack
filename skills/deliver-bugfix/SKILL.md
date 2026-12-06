@@ -20,6 +20,13 @@ approach, worktree path, and tests to run, and have it report the changed files
 and test results. Keep the decisions, stop points, user questions, commits, and
 PR yourself.
 
+Spawn the `implement` subagent one step higher when its work touches a risk
+area: concurrency, on-disk or wire formats, public configs, metadata or
+protocol changes, or behavior shared across many callers. For the step 3 test,
+judge from the cause you traced in step 2. For the step 5 fix, use the risk
+areas from the step 4 estimate. Mistakes there tend to cost extra review
+rounds.
+
 Keep a short running log for the final report: the ticket, the reproducing
 test, the alternatives and the chosen one, the estimate, the review findings and
 what you did with each, and the PR URL.
