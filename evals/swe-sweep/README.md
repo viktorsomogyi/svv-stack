@@ -154,6 +154,28 @@ benchmark needs:
 The run tests the bug-finding and fixing stages, not the ticket intake, the
 user stop points, or opening the PR.
 
+## Measure the cost with a short trial
+
+Run the agent for 1 hour without grading, then estimate a full run's cost from
+the transcript:
+
+```bash
+evals/swe-sweep/run.sh svv --agent-timeout-multiplier 0.0833 --disable-verification --ak max_budget_usd=150
+python3 evals/swe-sweep/cost.py evals/swe-sweep/jobs/<job>
+```
+
+`cost.py` prices every response in `agent/claude-code.txt`, from the main
+session and its subagents, at list prices, and scales the hourly rate to the
+12-hour budget. Claude Code writes its own `total_cost_usd` only when a session
+ends on its own, so a trial that hits its timeout has none. The first hour is
+mostly hunting, so the scaled figure is a rough guide.
+
+Grading costs no tokens. It runs offline, with no network, and only builds and
+tests the patched tree.
+
+If you stop a run with Ctrl+C, check `docker ps`. The sandbox can keep running,
+and its agent keeps calling the model, until you stop it.
+
 ## Cost and time
 
 The agent phase can use the full 12 hours. Subagents from `hunt-and-verify`
