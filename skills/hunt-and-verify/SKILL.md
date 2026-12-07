@@ -15,7 +15,7 @@ Find real bugs, minimize false positives, and account for unreviewed code. Defau
 - Use the ledger, prompts and severity criteria in [`references/handoffs.md`](references/handoffs.md).
 - Map entry points, dependencies, state and contracts. Partition into coherent slices with primary files, boundary files and risk lenses. Assign every in-scope reviewable file or record exclusions. Include cross-module interactions.
 - Modes (initial slices / maximum waves): quick 1–3/1; balanced 3–6/2; deep 6–12/3.
-- Run at most four workers at a time, hunters and verifiers alike, unless the user sets another limit. Lower it when the host can't run four, never raise it on your own. Start a worker only when a running one has finished, even when the harness runs workers in the background.
+- The mode sets the parallelism. Split the scope into a slice count inside the mode's range, never more, and run one hunter per slice. A later wave hunts only the gaps and leads from the one before, with no more hunters than the mode's maximum. Verify in batches of at most that many. Don't add slices or workers to go faster, even when the harness runs workers in the background. Lower the counts only when the user or the host limits them.
 
 ### Agent routing
 Spawn each worker as a subagent on the role this table gives it. Resolve the
@@ -42,7 +42,7 @@ Hunt a slice with `investigate` instead of `explore` when at least one of these 
 `inventory` agents must not discard substantive findings. Use native independent agents where available; otherwise perform separately scoped sequential passes and disclose **single-context fallback**, not independent verification.
 
 ## 2. HUNT
-Launch fresh read-only hunters within the worker limit, without sharing hypotheses. Give each its slice, revision, risk lens and constraints.
+Launch fresh read-only hunters, one per slice of the current wave, without sharing hypotheses. Give each its slice, revision, risk lens and constraints.
 
 Hunter: trace reachable failures, inspect callers, contracts and tests. Return zero or more concrete candidates (prioritize strongest; flag deferred leads), plus reviewed/partial/unreviewed files and limitations. No style-only findings or speculation.
 
