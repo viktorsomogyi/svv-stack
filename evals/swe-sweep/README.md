@@ -107,7 +107,7 @@ Prefer skipping the test that starts a cascade to ignoring the tests it hides.
 | `AUTH` | `auto` | `api`, `gateway`, or `auto`. `auto` picks `api` when `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` is set, otherwise `gateway` when the key file exists. |
 | `GATEWAY_URL` | `https://ai.aiven.io` | The gateway's Anthropic-compatible endpoint. |
 | `GATEWAY_KEY_FILE` | `~/.config/aiven/ai-gateway-key` | The file that holds the gateway key. |
-| `INVESTIGATE` | `claude-sonnet-5-5 high` | The model for the `investigate` role, the high-risk hunters. Set it to empty to use the models file's value or the role's default instead; through the gateway, which has no Fable model, that means `claude-opus-5-5 high`. |
+| `SVV_ROLES` | `evals/swe-sweep/roles.toml` | Role overrides applied over `SVV_MODELS_TOML` in the sandbox. Set it to empty to use only the models file and the roles' defaults. `run.sh` prints the resulting role for each model. |
 | `HUNT_MODE` | `balanced` | The `hunt-and-verify` mode the prompt asks for: `quick` (1–3 slices), `balanced` (3–6), or `deep` (6–12). |
 | `SWE_SWEEP_DIR` | `~/dev/github/facebookresearch/swe-sweep` | The SWE-sweep checkout. `run.sh` clones it if it's missing. |
 | `JOBS_DIR` | `evals/swe-sweep/jobs` | Where Harbor writes results. |
@@ -129,9 +129,8 @@ models. `run.sh` sets up the same thing in the sandbox:
   It also removes the `CLAUDE_CODE_SUBAGENT_MODEL` that Harbor sets for a
   custom base URL, because that variable would put every subagent on the
   session model and ignore svv-stack's role routing.
-- The gateway has no Fable model, the `investigate` role's default. The
-  installed `models.toml` sets that role to `INVESTIGATE`, which defaults to
-  Sonnet; with `INVESTIGATE` empty, it falls back to `claude-opus-5-5 high`.
+- The gateway has no Fable model, the `investigate` role's default. Any role
+  that would end up on Fable runs on `claude-opus-5-5 high` instead.
 
 To check the setup without spending tokens, point `GATEWAY_KEY_FILE` at a
 dummy key and run a small task. The trial should stop with a 401 from the
@@ -170,6 +169,15 @@ benchmark needs:
 
 The run tests the bug-finding and fixing stages, not the ticket intake, the
 user stop points, or opening the PR.
+
+## Roles for eval runs
+
+`roles.toml` trades some quality for cost: Sonnet 5.5 for the hunters
+(`investigate`), fixes (`implement`), and review rounds (`review`), and Haiku
+5.5 for comment stripping (`cleanup`). Opus 5.5 stays on `verify`, which
+checks hunt candidates and review findings, and on the main session. Your own
+`~/.config/svv-stack/models.toml` stays unchanged. To evaluate the skills with
+your own routing, run with `SVV_ROLES=`.
 
 ## Measure the cost with a short trial
 

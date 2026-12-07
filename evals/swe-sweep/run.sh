@@ -139,13 +139,10 @@ case "$mode" in
       quick|balanced|deep) ;;
       *) echo "HUNT_MODE must be quick, balanced, or deep" >&2; exit 2 ;;
     esac
-    # Unset: Sonnet, to keep the high-risk hunters affordable. Empty: the models file's
-    # value or the role's default, except through the gateway, which has no Fable model.
-    investigate=${INVESTIGATE-claude-sonnet-5-5 high}
-    if [ -z "$investigate" ] && [ "$auth" = gateway ]; then
-      investigate="claude-opus-5-5 high"
-    fi
-    echo "hunt mode: $hunt_mode, investigate role: ${investigate:-from the models file}" >&2
+    # Eval role overrides over your models file. SVV_ROLES unset: roles.toml. Empty: none.
+    roles_file=${SVV_ROLES-$here/roles.toml}
+    echo "hunt mode: $hunt_mode; roles:" >&2
+    overrides=$("$sweep_dir/.venv/bin/python" -I "$here/role_overrides.py" "$roles_file" "$models_toml" "$auth")
 
     work=$(mktemp -d "${TMPDIR:-/tmp}/svv-stack-eval.XXXXXX")
     trap 'rm -rf "$work"' EXIT
@@ -164,8 +161,8 @@ case "$mode" in
     if [ -f "$models_toml" ]; then
       args+=(--agent-kwarg "models_toml=$models_toml")
     fi
-    if [ -n "$investigate" ]; then
-      args+=(--agent-kwarg "role_overrides={\"investigate\": \"$investigate\"}")
+    if [ "$overrides" != "{}" ]; then
+      args+=(--agent-kwarg "role_overrides=$overrides")
     fi
     ;;
   *)
