@@ -1,6 +1,6 @@
 {
   "name": "@viktorsomogyi/svv-stack",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Harness-neutral agent skills for reviewing, fixing, and delivering code. Installs into Claude Code, Codex, and opencode.",
   "type": "module",
   "bin": { "svv-stack": "bin/install.mjs" },
