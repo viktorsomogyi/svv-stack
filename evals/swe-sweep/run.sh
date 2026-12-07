@@ -35,8 +35,8 @@ task_dir="$sweep_dir/tasks/swe-sweep__$task"
 # with two changes:
 # - The verifier image pins an x86_64 build of the grader's Python, which can't run in
 #   arm64 images. The copy pins the aarch64 build of the same release.
-# - env-ignored/<task>.txt lists visible tests that never get a real run on this VM.
-#   The copy moves them from passing to ignored, as SWE-sweep does for its own sandboxes.
+# - env/<task>.toml adapts grading to this VM, such as a test the visible suite skips
+#   because it can't pass offline. adapt_task.py applies it; its docstring has the keys.
 pbs_x86="cpython-3.12.14%2B20260924-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 pbs_x86_sha=269b2c99e4db15b242bf01832f4fea1e8f1a664f273cff519393f296e9820b41
 pbs_arm="cpython-3.12.14%2B20260924-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
@@ -44,7 +44,7 @@ pbs_arm_sha=c8499b61252c433280f134df954464d19811527b31cb920c35fc6967c1222e35
 case "$vm_arch" in
   aarch64|arm64)
     verifier="$task_dir/tests/Dockerfile"
-    ignore_list="$here/env-ignored/$task.txt"
+    env_file="$here/env/$task.toml"
     patched="$here/tasks/swe-sweep__$task"
     rm -rf "$patched"
     mkdir -p "$here/tasks"
@@ -55,9 +55,9 @@ case "$vm_arch" in
       rm "$patched/tests/Dockerfile.orig"
       echo "arm64: grading with the aarch64 Python build" >&2
     fi
-    if [ -f "$ignore_list" ]; then
+    if [ -f "$env_file" ]; then
       printf 'arm64: ' >&2
-      python3 -I "$here/ignore_tests.py" "$patched/tests/base_tests.json.gz" "$ignore_list" >&2
+      "$sweep_dir/.venv/bin/python" -I "$here/adapt_task.py" "$patched" "$env_file" >&2
     fi
     task_dir=$patched
     echo "arm64: task copy at $task_dir" >&2

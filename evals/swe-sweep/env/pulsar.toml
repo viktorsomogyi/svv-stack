@@ -1,0 +1,13 @@
+# swe-sweep__pulsar on an arm64 Colima VM. run.sh applies this to its task copy
+# with adapt_task.py.
+#
+# Offline, ConnectionTimeoutTest.testLowTimeout gets a socket error instead of a
+# connect timeout and fails. Pulsar's fail-fast listener then fails or skips every
+# later test in the pulsar-client-original fork. Surefire runs classes in filesystem
+# order, so which tests follow it depends on the machine: SWE-sweep's sandboxes lose
+# 80, which base_tests.json.gz already ignores, and Colima loses 134 more.
+#
+# Skipping the class in the visible suite stops the cascade. testLowTimeout is
+# already in ignored, and no bug's hidden tests use the class. With it skipped, all
+# 170 base pulsar-client tests pass offline (checked 2026-12-07).
+surefire_excludes = ["**/ConnectionTimeoutTest.java"]

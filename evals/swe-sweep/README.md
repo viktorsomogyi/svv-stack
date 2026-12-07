@@ -86,18 +86,19 @@ unchanged. The copy differs in two ways:
   fails in arm64 images with
   `qemu-x86_64: Could not open '/lib64/ld-linux-x86-64.so.2'`. The copy pins the
   aarch64 build of the same release.
-- `env-ignored/<task>.txt` lists visible tests that never get a real run on this
-  VM, and the copy moves them from the regression gate to `ignored`, as
-  SWE-sweep does for its own sandboxes. For Pulsar, the offline
+- `env/<task>.toml` adapts grading to the VM, and `adapt_task.py` applies it.
+  It can make the visible suite skip Surefire patterns, or move tests from the
+  regression gate to `ignored`. For Pulsar, the offline
   `ConnectionTimeoutTest.testLowTimeout` fails, and Pulsar's fail-fast listener
   then fails or skips every later test in its fork. Surefire runs classes in
-  filesystem order, so on Colima 134 tests follow it that SWE-sweep's own
-  exclusions don't cover. `ignore_tests.py` applies the list and fails if a
-  listed test isn't in the task's base list.
+  filesystem order, so on Colima that hid 134 base tests that SWE-sweep's own
+  exclusions don't cover. The visible suite now skips the class, so all 170
+  base `pulsar-client` tests run and gate regressions. The per-bug runs select
+  their tests with `-Dtest`, which overrides the exclusion.
 
-If the oracle reports regressions on another machine, list the tests from
-`verifier/eval.json` `regressions` in `env-ignored/<task>.txt`, after checking
-that two pristine oracle runs agree.
+If the oracle reports regressions on another machine, find the first real
+failure in the module's surefire output before you change `env/<task>.toml`.
+Prefer skipping the test that starts a cascade to ignoring the tests it hides.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
