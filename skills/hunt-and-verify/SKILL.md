@@ -5,6 +5,9 @@ description: Audit repositories, PRs or subsystems for real bugs using independe
 
 # Hunt & Verify
 
+Read `<svv-stack>/docs/conventions.md` first. It defines the verbs this skill
+uses and points to the models file that maps each role to a model.
+
 Find real bugs, minimize false positives, and account for unreviewed code. Default: balanced, read-only audit.
 
 ## 1. Plan
@@ -14,6 +17,10 @@ Find real bugs, minimize false positives, and account for unreviewed code. Defau
 - Modes (initial slices / maximum waves): quick 1–3/1; balanced 3–6/2; deep 6–12/3. Default ≤4 concurrent workers; adapt to host limits and risk.
 
 ### Agent routing
+Spawn each worker as a subagent on the role this table gives it. Resolve the
+role's model and effort from the models file every time. A role the file
+doesn't list takes its default, not the session model.
+
 | Work | Role |
 |---|---|
 | Inventory & mechanical deduplication | `inventory` |
