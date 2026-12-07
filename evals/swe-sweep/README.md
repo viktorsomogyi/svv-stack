@@ -68,8 +68,22 @@ Run every command from the svv-stack repository root.
    evals/swe-sweep/run.sh vanilla
    ```
 
+4. Optional: grade a patch again, such as the `artifacts/logs/artifacts/model.patch`
+   of an earlier trial:
+
+   ```bash
+   evals/swe-sweep/run.sh grade path/to/model.patch
+   ```
+
 Extra arguments go straight to `harbor run`, such as `--dry-run` or
 `--ak max_budget_usd=200`.
+
+On an arm64 Docker VM, such as Colima on Apple silicon, `run.sh` grades from a
+copy of the task in `evals/swe-sweep/tasks/`. The task's verifier image pins an
+x86_64 build of the grader's Python, which fails in arm64 images with
+`qemu-x86_64: Could not open '/lib64/ld-linux-x86-64.so.2'`, and the copy pins
+the aarch64 build of the same release instead. Your SWE-sweep checkout stays
+unchanged.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

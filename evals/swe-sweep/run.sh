@@ -2,6 +2,7 @@
 # Run a SWE-sweep task locally with Harbor. See README.md in this folder.
 #
 #   evals/swe-sweep/run.sh [oracle|svv|vanilla] [extra harbor run args...]
+#   evals/swe-sweep/run.sh grade <model.patch> [extra harbor run args...]
 set -euo pipefail
 
 mode=${1:-svv}
@@ -13,7 +14,7 @@ task=${TASK:-pulsar}
 sweep_dir=${SWE_SWEEP_DIR:-$HOME/dev/github/facebookresearch/swe-sweep}
 # Tasks ask for 16 vCPU and 64 GiB. Default to what the Docker VM has, capped at that,
 # and leave 4 GiB of the VM's memory for Docker itself.
-read -r vm_cpus vm_mem_bytes < <(docker info --format '{{.NCPU}} {{.MemTotal}}')
+read -r vm_cpus vm_mem_bytes vm_arch < <(docker info --format '{{.NCPU}} {{.MemTotal}} {{.Architecture}}')
 vm_mem_mb=$(( vm_mem_bytes / 1048576 - 4096 ))
 cpus=${CPUS:-$(( vm_cpus < 16 ? vm_cpus : 16 ))}
 memory_mb=${MEMORY_MB:-$(( vm_mem_mb < 65536 ? vm_mem_mb : 65536 ))}
@@ -29,6 +30,30 @@ fi
 
 task_dir="$sweep_dir/tasks/swe-sweep__$task"
 [ -f "$task_dir/task.toml" ] || { echo "unknown task: $task" >&2; exit 1; }
+
+# The verifier images pin an x86_64 build of the grader's Python, which can't run in
+# the arm64 images an Apple-silicon Docker VM builds. Grade from a copy of the task
+# that pins the aarch64 build of the same release instead.
+pbs_x86="cpython-3.12.14%2B20260924-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+pbs_x86_sha=269b2c99e4db15b242bf01832f4fea1e8f1a664f273cff519393f296e9820b41
+pbs_arm="cpython-3.12.14%2B20260924-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+pbs_arm_sha=c8499b61252c433280f134df954464d19811527b31cb920c35fc6967c1222e35
+case "$vm_arch" in
+  aarch64|arm64)
+    verifier="$task_dir/tests/Dockerfile"
+    if grep -q "$pbs_x86" "$verifier"; then
+      grep -q "$pbs_x86_sha" "$verifier" || { echo "unexpected Python checksum in $verifier" >&2; exit 1; }
+      patched="$here/tasks/swe-sweep__$task"
+      rm -rf "$patched"
+      mkdir -p "$here/tasks"
+      cp -R "$task_dir" "$patched"
+      sed -i.orig -e "s/$pbs_x86/$pbs_arm/" -e "s/$pbs_x86_sha/$pbs_arm_sha/" "$patched/tests/Dockerfile"
+      rm "$patched/tests/Dockerfile.orig"
+      task_dir=$patched
+      echo "arm64: grading with the aarch64 Python build ($task_dir)" >&2
+    fi
+    ;;
+esac
 
 args=(
   --path "$task_dir"
@@ -85,6 +110,12 @@ case "$mode" in
   oracle)
     args+=(--agent oracle)
     ;;
+  grade)
+    [ $# -gt 0 ] && [ -f "$1" ] || { echo "usage: $0 grade <model.patch> [extra harbor run args...]" >&2; exit 2; }
+    patch=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+    shift
+    args+=(--agent swesweep.patch_agent:PatchAgent --agent-kwarg "patch_path=$patch")
+    ;;
   vanilla)
     resolve_auth
     args+=(
@@ -114,7 +145,7 @@ case "$mode" in
     fi
     ;;
   *)
-    echo "usage: $0 [oracle|svv|vanilla] [extra harbor run args...]" >&2
+    echo "usage: $0 [oracle|svv|vanilla|grade <model.patch>] [extra harbor run args...]" >&2
     exit 2
     ;;
 esac
