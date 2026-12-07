@@ -7,7 +7,7 @@ skills, in this order:
 
 1. Run the test suite first and record which pre-existing tests fail, as the
    task requires. Keep that list for every later step.
-2. Run the `svv-stack:hunt-and-verify` skill in deep mode over the whole
+2. Run the `svv-stack:hunt-and-verify` skill in __HUNT_MODE__ mode over the whole
    repository. You're authorized to fix what it confirms.
 3. For each confirmed bug, highest severity first, run the `svv-stack:fix-bug`
    skill with the verified finding as the bug and `HV-<n>` as the ID. Tell it

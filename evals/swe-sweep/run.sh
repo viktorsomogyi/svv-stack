@@ -134,23 +134,38 @@ case "$mode" in
     ;;
   svv)
     resolve_auth
-    stage=$(mktemp -d "${TMPDIR:-/tmp}/svv-stack-plugin.XXXXXX")
-    trap 'rm -rf "$stage"' EXIT
+    hunt_mode=${HUNT_MODE:-balanced}
+    case "$hunt_mode" in
+      quick|balanced|deep) ;;
+      *) echo "HUNT_MODE must be quick, balanced, or deep" >&2; exit 2 ;;
+    esac
+    # Unset: Sonnet, to keep the high-risk hunters affordable. Empty: the models file's
+    # value or the role's default, except through the gateway, which has no Fable model.
+    investigate=${INVESTIGATE-claude-sonnet-5-5 high}
+    if [ -z "$investigate" ] && [ "$auth" = gateway ]; then
+      investigate="claude-opus-5-5 high"
+    fi
+    echo "hunt mode: $hunt_mode, investigate role: ${investigate:-from the models file}" >&2
+
+    work=$(mktemp -d "${TMPDIR:-/tmp}/svv-stack-eval.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    stage="$work/plugin"
+    mkdir -p "$stage"
     for path in .claude-plugin plugin.json package.json skills agents docs licenses LICENSE README.md; do
       cp -R "$repo/$path" "$stage/"
     done
+    sed "s/__HUNT_MODE__/$hunt_mode/" "$here/prompt.md.j2" > "$work/prompt.md.j2"
     args+=(
       --agent svv_agent:SvvStackClaudeCode
       --agent-kwarg "plugin_src=$stage"
-      --agent-kwarg "prompt_template_path=$here/prompt.md.j2"
+      --agent-kwarg "prompt_template_path=$work/prompt.md.j2"
       --agent-kwarg disable_web_search=true
     )
     if [ -f "$models_toml" ]; then
       args+=(--agent-kwarg "models_toml=$models_toml")
     fi
-    if [ "$auth" = gateway ]; then
-      # The gateway has no Fable model, the default for the investigate role.
-      args+=(--agent-kwarg "role_overrides={\"investigate\": \"${GATEWAY_INVESTIGATE:-claude-opus-5-5 high}\"}")
+    if [ -n "$investigate" ]; then
+      args+=(--agent-kwarg "role_overrides={\"investigate\": \"$investigate\"}")
     fi
     ;;
   *)
