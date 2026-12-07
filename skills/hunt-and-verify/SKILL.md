@@ -44,14 +44,14 @@ Hunt a slice with `investigate` instead of `explore` when at least one of these 
 ## 2. HUNT
 Launch fresh read-only hunters, one per slice of the current wave, without sharing hypotheses. Give each its slice, revision, risk lens and constraints.
 
-Hunter: trace reachable failures, inspect callers, contracts and tests. Return zero or more concrete candidates (prioritize strongest; flag deferred leads), plus reviewed/partial/unreviewed files and limitations. No style-only findings or speculation.
+Hunter: do the slice's work yourself, without spawning subagents, so the mode's worker count holds. Trace reachable failures, inspect callers, contracts and tests. Return zero or more concrete candidates (prioritize strongest; flag deferred leads), plus reviewed/partial/unreviewed files and limitations. No style-only findings or speculation.
 
 Candidate: ID; path:line/symbol; trigger; expected vs actual; reachable trace; impact; evidence; actual tests/results; unknowns.
 
 Collect all outputs before verification. Merge only shared root causes, retaining distinct triggers and evidence; record failed tasks and coverage gaps.
 
 ## 3. VERIFY
-Assign each candidate to a fresh `verify` subagent that did not discover it. Provide claim, evidence pointers, revision and constraints, not hunter confidence or verdict.
+Assign each candidate to its own fresh `verify` subagent that did not discover it. Never give one verifier several candidates: a verifier that weighs claims side by side stops judging each one on its own evidence. Provide claim, evidence pointers, revision and constraints, not hunter confidence or verdict.
 
 Verifier: actively try to disprove the claim. Reread source, trace reachability, check guards, configuration, invariants and compensating behavior. Run safe focused reproductions where feasible. Return verdict, decisive evidence/counterevidence, method, actual tests/results and limitations.
 

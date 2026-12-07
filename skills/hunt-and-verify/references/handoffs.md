@@ -40,7 +40,7 @@ deduplication.
 > locations, trigger and preconditions, expected behavior, actual behavior,
 > affected path, and impact. Include evidence a separate reviewer can inspect.
 > Don't modify the repository, speculate about uninspected code, or invent test
-> output. Return your reviewed and unreviewed files, tests actually run,
+> output. Do the work yourself; don't spawn subagents. Return your reviewed and unreviewed files, tests actually run,
 > limitations, and up to the assigned number of strongest candidates. Return
 > zero if you find no concrete candidates. Flag any credible candidates the cap
 > deferred.
@@ -77,7 +77,7 @@ Omit unavailable line numbers rather than inventing them.
 > code references and actual test results. Confirm only if you reproduced the
 > failure or the reachable trace is decisive. A missing refutation alone isn't
 > confirmation. Don't modify tracked files or run live or destructive tests.
-> Flag scope and environment limits.
+> Flag scope and environment limits. Evaluate only this one candidate.
 
 Verification record:
 
