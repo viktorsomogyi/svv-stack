@@ -79,11 +79,25 @@ Extra arguments go straight to `harbor run`, such as `--dry-run` or
 `--ak max_budget_usd=200`.
 
 On an arm64 Docker VM, such as Colima on Apple silicon, `run.sh` grades from a
-copy of the task in `evals/swe-sweep/tasks/`. The task's verifier image pins an
-x86_64 build of the grader's Python, which fails in arm64 images with
-`qemu-x86_64: Could not open '/lib64/ld-linux-x86-64.so.2'`, and the copy pins
-the aarch64 build of the same release instead. Your SWE-sweep checkout stays
-unchanged.
+copy of the task in `evals/swe-sweep/tasks/`. Your SWE-sweep checkout stays
+unchanged. The copy differs in two ways:
+
+- The task's verifier image pins an x86_64 build of the grader's Python, which
+  fails in arm64 images with
+  `qemu-x86_64: Could not open '/lib64/ld-linux-x86-64.so.2'`. The copy pins the
+  aarch64 build of the same release.
+- `env-ignored/<task>.txt` lists visible tests that never get a real run on this
+  VM, and the copy moves them from the regression gate to `ignored`, as
+  SWE-sweep does for its own sandboxes. For Pulsar, the offline
+  `ConnectionTimeoutTest.testLowTimeout` fails, and Pulsar's fail-fast listener
+  then fails or skips every later test in its fork. Surefire runs classes in
+  filesystem order, so on Colima 134 tests follow it that SWE-sweep's own
+  exclusions don't cover. `ignore_tests.py` applies the list and fails if a
+  listed test isn't in the task's base list.
+
+If the oracle reports regressions on another machine, list the tests from
+`verifier/eval.json` `regressions` in `env-ignored/<task>.txt`, after checking
+that two pristine oracle runs agree.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
