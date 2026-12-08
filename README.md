@@ -23,6 +23,24 @@ each kind of work to a model.
 | `svv-stack:code-review` | Review a branch or PR and have an independent reviewer validate every finding. |
 | `svv-stack:review-loop` | Run review and fix rounds until a review comes back clean. |
 | `svv-stack:deliver-bugfix` | Take a bug from an issue tracker to a draft PR: reproduce, fix, review, and open the PR. |
+| `svv-stack:domain-modeling` | Sharpen domain language and relationships while designing, test concrete scenarios, and maintain the glossary and ADRs. |
+| `svv-stack:software-design` | Guard module responsibilities, interfaces, and dependencies before and during larger changes, and assess holistic design during review. |
+
+### Design guardrails
+
+`software-design` centers on deep modules, leverage for callers, locality of
+change, and a deletion test for abstractions. It uses KISS, YAGNI, DRY, separation
+of concerns, cohesion and coupling, composition, Law of Demeter, and SOLID to
+check the affected module graph, with optional dependency and testing guidance.
+It calls for a short design brief before larger structural changes and checks
+for drift during implementation. `deliver-bugfix` invokes its design mode for
+structural fixes; `code-review` invokes its read-only review mode, including for
+reviews run by `review-loop` and `deliver-bugfix`.
+
+Invoke `svv-stack:software-design` to request it explicitly. Its description
+also asks agents to use it proactively when work changes module responsibilities
+or shared contracts. This is an in-session guardrail, not a background watcher;
+automatic invocation depends on the harness and agent.
 
 ## Agents
 
@@ -170,3 +188,9 @@ docs/harness/<harness>.md   Per-harness adapters
 The structure follows [pstack](https://github.com/cursor/plugins/tree/main/pstack).
 The `comment-sicko` agent is adapted from pstack under the MIT License. See
 [`licenses/pstack-MIT.txt`](licenses/pstack-MIT.txt).
+
+The software-design vocabulary and dependency categories draw on Matt Pocock's
+[`codebase-design`](https://github.com/mattpocock/skills/tree/main/skills/engineering/codebase-design)
+skill. The workflow treats those ideas as contextual heuristics, including when
+a single implementation warrants isolation behind a module boundary and which
+tests to retain.

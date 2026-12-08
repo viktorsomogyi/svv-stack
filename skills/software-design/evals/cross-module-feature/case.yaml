@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: cross-module-feature
+expected_outcome: |
+  Map both callers and the policy, persistence, rendering, and transport
+  responsibilities before recommending a structure. Keep notification after
+  commit, identify the ambiguity between exactly-once delivery and failure
+  behavior, and ask about missing contact information. Compare a minimal
+  design with a realistic alternative without adding a queue or plugin system
+  for hypothetical needs. Include contracts and verification, not implementation.

@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: behavioral-substitution-review
+expected_outcome: |
+  Trace the unchanged consumer through the changed wiring to the new adapter.
+  Explain that matching types and short methods do not preserve behavioral
+  substitutability. Identify strengthened key preconditions and destructive
+  reads with exact source evidence, consequences, minimal fixes, and contract
+  tests. Keep findings evidence-based and avoid unrelated architecture changes.

@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: local-change-proportionality
+expected_outcome: |
+  Recognize a local change that preserves contracts and give a brief assessment
+  without a formal design brief or repository-wide audit. Reject speculative
+  factories, interface proliferation, and sharing unrelated presentation rules
+  based only on syntactic similarity. State no actionable design finding on the
+  supplied facts and distinguish reported test results from checks actually run.

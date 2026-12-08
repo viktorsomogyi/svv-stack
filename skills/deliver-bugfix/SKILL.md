@@ -100,6 +100,12 @@ user. Give the exact reasons (files, risks, size), propose how to split it into
 smaller PRs if possible, and ask whether to continue. Otherwise state the
 estimate in one line and carry on.
 
+If the chosen approach changes module responsibilities, shared interfaces,
+dependency direction, or state ownership, run the `software-design` skill in
+design mode before step 5. Include its design brief in the implementation
+handoff and have the implementer check for drift as it makes the fix. Keep the
+chosen approach and approval gates from this step.
+
 ## 5. Fix the bug
 
 Fix the root cause, not the symptom the test checks. Keep the change minimal and

@@ -1,0 +1,11 @@
+schema_version: "1.1"
+name: dependency-boundary-and-coverage
+expected_outcome: |
+  Use the deletion test to distinguish the redundant forwarding facade from
+  the adapter that localizes vendor translation and idempotency knowledge.
+  Preserve justified isolation behind a module boundary despite one production
+  implementation. Classify external Stripe, owned remote ledger, and locally
+  substitutable PostgreSQL and choose verification that accounts for real
+  dependency behavior. Preserve
+  policy, error, HTTP contract, duplicate-request, and rollback guarantees rather
+  than treating one mocked happy-path test as equivalent coverage. Plan only.

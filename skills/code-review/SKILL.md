@@ -38,8 +38,9 @@ uses.
 
 ### Design and maintainability
 
-- Functions or components that do too much.
-- Duplicated logic that should be extracted or reused.
+- Run the `software-design` skill in review mode with the purpose, base, and
+  diff range from step 1. Include its cross-module assessment and candidate
+  findings in this review; pass the findings through step 3 with the others.
 - Obvious performance issues, such as N+1 queries or blocking calls.
 
 ### Security
@@ -68,6 +69,9 @@ List the commits first, with `git log --oneline <base>..HEAD`.
 
 Then report issues by category, in this order: Correctness, Consistency,
 Design and maintainability, Security, Tests.
+
+Include the short module-structure assessment from `software-design` under
+Design and maintainability, even if it has no actionable findings.
 
 #### Short issue summary
 
