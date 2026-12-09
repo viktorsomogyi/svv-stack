@@ -26,6 +26,9 @@ what you can't find.
   other tests for the touched classes.
 - Optional: the base commit. If the caller gives one, every round reviews only
   the changes from that commit to `HEAD`.
+- Optional: commit options for this run, such as unsigned commits. See
+  "Options you give in the request" in
+  [`workflow.md`](../../docs/workflow.md).
 
 ## Delegation
 
@@ -97,11 +100,10 @@ user the recurring findings and ask how to proceed.
 
 ## Commits
 
-Commit with `git commit` and the `commit_args` from
-[`workflow.md`](../../docs/workflow.md).
+Commit with `git commit`, adding the commit options the caller gave.
 
 - If the branch isn't pushed, or `HEAD` isn't on the remote, amend fixes into
-  the last commit with `git commit --amend` and the same `commit_args`, so the
+  the last commit with `git commit --amend` and the same commit options, so the
   branch stays one commit.
 - If `HEAD` is already pushed, add a new commit per round. Amending would need
   a force-push, which the loop never does.

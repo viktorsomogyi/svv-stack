@@ -22,17 +22,24 @@ Read the ticket as the issue-trackers section of `workflow.md` describes: the
 description, comments, and linked issues. Note the expected and observed
 behavior, versions, and any logs or stack traces.
 
+Also note the options the user gave with the request, as "Options you give in
+the request" in `workflow.md` describes: commit options, such as unsigned
+commits, and the upstream project if the repo is a fork.
+
 ## 2. Set up the worktree
 
 Work in a new git worktree, not the current checkout. Name the folder
 `<issue-key-lowercase>-<short-slug>` and the branch `bug/<same name>`. Always
 use `bug/`, not `branch_prefix`. Take `remote` and `worktree_root` from
-`workflow.md`.
+`workflow.md`. `worktree_root` is relative to the project root. If it isn't
+set, ask the user for a folder inside the project, such as `.worktrees`, and
+offer to save it as `worktree_root`. Make sure git ignores the folder, as the
+"Worktree folder" section of `workflow.md` says.
 
 ```bash
 git fetch <remote>
-git worktree add -b <branch> <worktree_root>/<name> <remote>/<default-branch>
-cd <worktree_root>/<name>
+git worktree add -b <branch> <project-root>/<worktree_root>/<name> <remote>/<default-branch>
+cd <project-root>/<worktree_root>/<name>
 ```
 
 Pin the toolchain as the project's instructions say, such as a Java, Node, or
@@ -49,17 +56,17 @@ If the repo forks another project, a bug in the fork is often fixed upstream
 already. Applying that fix is usually safer than writing a new one, and it keeps
 the fork closer to upstream.
 
-Find the upstream remote from `fork_of` in `workflow.md`, or from the
-project's instructions. If there's neither, skip this step and say so in the
-report. Otherwise fetch it and look for a fix on its default branch and on its
-maintained release branches:
+Take the upstream remote from the user's request, or from the project's
+instructions. If neither names one, skip this step and say so in the report.
+Don't guess it from the remote names. Otherwise fetch it and look for a fix on
+its default branch and on its maintained release branches:
 
 - Search commit messages for the ticket's terms and the affected class and
-  method names: `git log <fork_of>/<branch> --grep=<term> -i`.
+  method names: `git log <upstream>/<branch> --grep=<term> -i`.
 - Search for changes to the faulty expression: `git log -S'<expression>'` or
   `-G'<regex>'` on the affected files, following renames.
 - Compare the faulty code with the upstream version:
-  `git show <fork_of>/<branch>:<path>`.
+  `git show <upstream>/<branch>:<path>`.
 
 Record one outcome:
 
@@ -81,6 +88,7 @@ Run the `fix-bug` skill in the worktree with these inputs:
 - The ticket as the source of the expected behavior.
 - The issue key as the ID.
 - The upstream fix from step 3 as a candidate fix, if there is one.
+- The commit options the user gave, if any.
 - Ask the user at the stop points.
 
 If `fix-bug` ends with any outcome but fixed, stop and pass its report to the

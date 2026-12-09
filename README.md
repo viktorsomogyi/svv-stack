@@ -19,7 +19,7 @@ each kind of work to a model.
 
 | Skill | Use it to |
 | --- | --- |
-| `svv-stack:setup` | Pick a model per role from what your harness can spawn and write the models file. |
+| `svv-stack:setup` | Pick a model per role from what your harness can spawn, set the worktree folder, and write the settings files. |
 | `svv-stack:code-review` | Review a branch or PR and have an independent reviewer validate every finding. |
 | `svv-stack:review-loop` | Run review and fix rounds until a review comes back clean. |
 | `svv-stack:fix-bug` | Fix a bug that's already been found, such as a `hunt-and-verify` finding: reproduce, fix, review, and commit. No ticket or PR needed. |

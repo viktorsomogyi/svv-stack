@@ -1,13 +1,15 @@
 ---
 name: setup
-description: Configure which model svv-stack uses per role and at what reasoning budget. Finds the models your harness can spawn and writes ~/.config/svv-stack/models.toml, which every svv-stack skill reads. Use for svv-stack:setup, "configure svv-stack models", "svv-stack budget", or changing svv-stack's model choices.
+description: Configure which model svv-stack uses per role and at what reasoning budget, and where skills create worktrees. Finds the models your harness can spawn and writes ~/.config/svv-stack/models.toml, which every svv-stack skill reads, and the worktree folder in ~/.config/svv-stack/workflow.toml. Use for svv-stack:setup, "configure svv-stack models", "svv-stack budget", or changing svv-stack's model choices or worktree folder.
 ---
 
 # Set up svv-stack
 
 Read `<svv-stack>/docs/conventions.md` and your harness adapter first. Then
 write `~/.config/svv-stack/models.toml`, which maps each role in
-`<svv-stack>/docs/models.md` to a model.
+`<svv-stack>/docs/models.md` to a model, and set the worktree folder in
+`~/.config/svv-stack/workflow.toml`, which
+[`workflow.md`](../../docs/workflow.md) describes.
 
 ## 1. Find the available models
 
@@ -72,7 +74,21 @@ produce the same file.
 If your adapter's setup section names a way to let the harness read
 svv-stack's files without a prompt, offer it now.
 
-## 7. Offer the other harnesses
+## 7. Set the worktree folder
+
+Skills that create worktrees, such as `deliver-bugfix`, put them in a folder
+inside the project. Ask the user which folder to use, relative to the project
+root, such as `.worktrees`. There's no default. If
+`~/.config/svv-stack/workflow.toml` already sets `worktree_root`, name it and
+offer to keep it. The user can skip this step; skills then ask when they first
+need the folder.
+
+Write the answer as `worktree_root` in `~/.config/svv-stack/workflow.toml`.
+Keep the file's other keys as they are, and create the file if it's missing.
+Accept only a relative path that stays inside the project: no leading `/`, no
+`~`, and no `..`.
+
+## 8. Offer the other harnesses
 
 Ask which other harnesses should load svv-stack. For each one picked, give the
 commands, or run them once the user agrees:
@@ -85,8 +101,8 @@ commands, or run them once the user agrees:
   or `--harness opencode`. The installer copies each skill as
   `svv-stack-<name>`, so it never collides with a same-named skill.
 
-## 8. Report
+## 9. Report
 
-Say the file was written, list the roles and models, and name any role left
-`unverified`. Say that new sessions pick up the changes and that rerunning this
-skill updates the file.
+Say the files were written, list the roles and models, name any role left
+`unverified`, and give the worktree folder or say it was skipped. Say that new
+sessions pick up the changes and that rerunning this skill updates the files.
