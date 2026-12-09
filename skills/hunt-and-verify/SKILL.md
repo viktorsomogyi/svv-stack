@@ -22,7 +22,7 @@ Find real bugs, minimize false positives, and account for unreviewed code. Defau
 - The mode sets the parallelism. Split the scope into a slice count inside the mode's range, never more, and run one hunter per slice. Verify in batches of at most that many. Don't add slices or workers to go faster, even when the harness runs workers in the background. Lower the counts only when the user or the host limits them.
 - **The ledger is a file.** Write it to `$(git rev-parse --git-dir)/svv-stack/<run_id>/ledger.json`, or where the caller says, never in the tracked tree. Update it after every wave, every verification batch and every fix. After a context compaction or a resumed session, read it back before anything else and continue from it; never rebuild the state from memory or the transcript.
 - **Continue an existing run.** Before starting a new run, look for a ledger with the same scope under `$(git rev-parse --git-dir)/svv-stack/`. Continue it, instead of starting over, when its revision is an ancestor of `HEAD` and every commit since is a fix its fix queue records, or when the caller says to continue it. A continued run keeps the ledger's coverage, candidates, verdicts and wave history, keeps `revision` as the run's starting point, and records each new wave with the revision it hunted and its invocation number. The mode's maximum waves applies per invocation; the stop rule in step 4 counts waves across the whole run. Otherwise start a new run with a new `run_id`.
-- **Re-read this file** before each wave and before each fix. Long runs drift from instructions they no longer see.
+- **Re-read this file**, and the verdicts and severity sections of `<svv-stack>/agents/bug-skeptic.md`, before each wave, each verification batch and each fix. Long runs drift from instructions they no longer see.
 
 ### Agent routing
 Spawn each worker on the role this table gives it: hunters as the
@@ -68,7 +68,7 @@ Assign each candidate to its own fresh `bug-skeptic` agent, on the role the rout
 
 Failure to refute is not confirmation. Except below the fix floor, escalate material disputes to a fresh `bug-skeptic` agent on role `verify`, one step higher than the last check, that hasn't seen earlier verdicts, or to a targeted test. If the last check already ran at `xhigh`, use a targeted test. Keep unresolved claims inconclusive.
 
-Severity comes from preconditions, not from the bug class or from the claim being real. Before judging the first verification record, read the verdicts and severity sections of `<svv-stack>/agents/bug-skeptic.md`; your final judgment follows them.
+Severity comes from preconditions, not from the bug class or from the claim being real. Your final judgment follows the verdicts and severity sections of `<svv-stack>/agents/bug-skeptic.md`, which step 1 has you re-read.
 
 ## 4. Close & report
 Reconcile coverage and update the ledger; retry failed work once if affordable.
