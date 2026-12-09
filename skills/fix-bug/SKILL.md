@@ -26,6 +26,8 @@ conversation, and ask the user only for what you can't find.
   commit that fixes the bug. Step 3 weighs them with the other alternatives.
 - Where the expected behavior comes from, such as documentation, a contract, or
   a ticket.
+- Optional: commit options for this run, such as unsigned commits. See
+  "Options you give in the request" in `workflow.md`.
 - An ID for the commit message, such as an issue key. If there's none, use a
   short ID such as `HV-1`.
 - Whether to decide on your own. By default, ask the user at the stop points.
@@ -148,8 +150,8 @@ proposed removals. If it removed anything inside code, rerun the tests.
 
 ## 6. Commit
 
-Commit the test and fix together with `git commit` and the `commit_args` from
-`workflow.md`. Follow the repo's commit conventions and put the ID in the
+Commit the test and fix together with `git commit`, adding the commit options
+the caller gave. Follow the repo's commit conventions and put the ID in the
 message. Include the attribution trailers the repo or session asks for.
 
 ## 7. Run the review loop
@@ -157,6 +159,7 @@ message. Include the attribution trailers the repo or session asks for.
 Run the `review-loop` skill on `HEAD` with these inputs:
 
 - The base commit you recorded, so the review covers only this fix.
+- The commit options the caller gave, if any.
 - The requirements: the expected behavior from the bug description.
 - The chosen approach from step 3, its scope, and the rejected alternatives.
 - The paths to the bad state that the bypass check covered, and the variant

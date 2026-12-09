@@ -4,15 +4,15 @@ Some skills make choices that depend on the user or the project, such as the
 git remote, the branch prefix, and where worktrees live. Read
 `~/.config/svv-stack/workflow.toml` when a skill tells you to. Every key is
 optional. If the file or a key is missing, or the harness refuses the read, use
-the default in the following table.
+the default in the following table. Options that change from one run to the
+next aren't settings; the user gives them in the request (see "Options you
+give in the request").
 
 ```toml
 # svv-stack workflow settings. Edit by hand. Every key is optional.
 remote = "upstream"
 branch_prefix = "svv/"
-worktree_root = "~/dev/worktrees"
-commit_args = ["--no-gpg-sign"]
-fork_of = "apache"
+worktree_root = ".worktrees"
 fix_floor = "medium"
 ```
 
@@ -20,10 +20,28 @@ fix_floor = "medium"
 | --- | --- | --- |
 | `remote` | The remote that holds the project's default branch and receives pushes. | `upstream` if the repo has it, otherwise `origin`. |
 | `branch_prefix` | Text that starts every branch a skill creates, except the ones that name their own prefix. | The user's GitHub name followed by a slash. See the following section. |
-| `worktree_root` | The folder that holds new worktrees. | A sibling of the repo folder: `<repo>/../<repo-name>-worktrees`. |
-| `commit_args` | Extra arguments for `git commit`. | None. |
-| `fix_floor` | The lowest severity `hunt-and-verify` fixes when asked to fix what it confirms: `critical`, `high`, `medium`, or `low`. Bugs below it go to a backlog, and their candidates get cheaper verification. A caller can set another floor for one run. | `medium` |
-| `fork_of` | The remote of the upstream project this repo forks, for skills that look for an existing upstream fix. | None. The project's instructions may name the upstream project instead. Without either, those skills skip the upstream check. |
+| `worktree_root` | The folder that holds new worktrees, relative to the project root: the folder of the main checkout, which holds `.git`. For example, `.worktrees`. The `setup` skill asks for it. | None. A skill that needs it asks the user, and offers to save the answer. |
+| `fix_floor` | The lowest severity `hunt-and-verify` fixes when asked to fix what it confirms: `critical`, `high`, `medium`, or `low`. Bugs below it go to a backlog, and their candidates get cheaper verification. `none` turns the floor off: every confirmed bug is fixed, and every candidate gets full verification. A caller can set another floor for one run. | `medium` |
+
+## Worktree folder
+
+`worktree_root` lives inside the project, so the main checkout would list the
+worktrees as untracked files. Before creating the first worktree there, check
+`git check-ignore -q <worktree_root>`. If git doesn't ignore the folder, add
+`/<worktree_root>/` to `.git/info/exclude`, which ignores it locally without
+changing a tracked file.
+
+## Options you give in the request
+
+These change from one run to the next, so skills take them from the user's
+request or from the calling skill, never from a settings file. Pass them on to
+every skill you run for the request.
+
+- **Commit options**, such as unsigned commits: add the matching `git commit`
+  arguments, here `--no-gpg-sign`, to every commit and amend.
+- **The upstream project**, for a repo that forks another one, such as "the
+  upstream is the `apache` remote". Skills that look for an existing upstream
+  fix use it. The project's instructions may name it instead.
 
 ## Branch prefixes
 

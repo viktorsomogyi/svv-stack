@@ -39,7 +39,7 @@ starting point, appends to `waves` with each wave's own `revision` and
   "exclusions": [],
   "candidate_groups": [],
   "families": [],
-  "fix_floor": "medium",
+  "fix_floor": "critical|high|medium|low|none",
   "fix_floor_source": "caller|workflow.toml|default",
   "fix_queue": [
     {"group_or_family": "G01", "severity": "high", "status": "queued|fixing|fixed|skipped|below-floor", "commit": null}
