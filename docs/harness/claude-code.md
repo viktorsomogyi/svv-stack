@@ -9,7 +9,7 @@ the tool schema rejects.
 | Verb | Claude Code |
 | --- | --- |
 | Spawn a subagent on role `<role>` | `Agent` with `subagent_type: "general-purpose"`, plus `model` and `effort` from the Models section. |
-| Spawn the `<name>` agent | `Agent` with `subagent_type: "svv-stack:<name>"`, plus `model` and `effort` for the agent's role. |
+| Spawn the `<name>` agent | `Agent` with `subagent_type: "svv-stack:<name>"`, plus `model` and `effort` for the agent's role, or for `<role>` when the skill names one. |
 | Run the `<name>` skill | `Skill` with `skill: "svv-stack:<name>"`. If the `Skill` tool refuses it, read `<svv-stack>/skills/<name>/SKILL.md` and follow it. |
 | Ask the user | `AskUserQuestion`. In `-p` mode it's absent, so ask in plain text. |
 | Keep a todo list | The session's task or todo tools, if offered. Otherwise keep the list in your reply. |

@@ -13,7 +13,7 @@ path. Where a skill says `svv-stack:<name>`, the installed skill is
 | Verb | opencode |
 | --- | --- |
 | Spawn a subagent on role `<role>` | `subagent` with the agent ID from the Models section, a short `description`, and a complete `prompt`. The call returns at once, and the result arrives later as a `<subagent>` message. |
-| Spawn the `<name>` agent | Same as a role subagent. Put the body of `<svv-stack>/agents/<name>.md` at the top of the prompt. |
+| Spawn the `<name>` agent | Same as a role subagent, on `<role>` when the skill names one and on the agent's role otherwise. Put the body of `<svv-stack>/agents/<name>.md` at the top of the prompt. |
 | Run the `<name>` skill | `skill` with ID `svv-stack-<name>`. If the tool refuses it, read `<svv-stack>/skills/<name>/SKILL.md` and follow it. |
 | Ask the user | `question`. |
 | Keep a todo list | Keep the list in your reply and update it at each step. |

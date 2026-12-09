@@ -47,6 +47,8 @@ automatic invocation depends on the harness and agent.
 
 | Agent | Role | Does |
 | --- | --- | --- |
+| `bug-hunter` | `explore` | Hunts one slice of a codebase for reachable bugs and returns candidates with evidence. `hunt-and-verify` runs it on `investigate` for high-risk slices. |
+| `bug-skeptic` | `verify` | Tries to refute one bug claim, quotes the first real caller, and derives severity from preconditions. Works on its own on a single bug report. |
 | `comment-sicko` | `cleanup` | Strips needless comments from a diff and flags code that needs a comment to make sense. |
 
 ## Install

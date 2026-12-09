@@ -9,7 +9,7 @@ the tool schema rejects.
 | Verb | Cursor |
 | --- | --- |
 | Spawn a subagent on role `<role>` | `Task` with `subagent_type: "generalPurpose"` and `model` from the Models section. |
-| Spawn the `<name>` agent | `Task` with `subagent_type: "<name>"` and `model` for the agent's role. |
+| Spawn the `<name>` agent | `Task` with `subagent_type: "<name>"` and `model` for the agent's role, or for `<role>` when the skill names one. |
 | Run the `<name>` skill | Read `<svv-stack>/skills/<name>/SKILL.md` and follow it. |
 | Ask the user | `AskQuestion`. |
 | Keep a todo list | The todo list tool. |
