@@ -8,7 +8,7 @@ tables.
 | Verb | Codex |
 | --- | --- |
 | Spawn a subagent on role `<role>` | If the session offers a subagent tool, use it with the role's model. Otherwise run `codex exec -m <model-id> -c model_reasoning_effort=<effort> "<brief>"` in the background and read its final message. |
-| Spawn the `<name>` agent | Same as a role subagent. Put the body of `<svv-stack>/agents/<name>.md` at the top of the brief. |
+| Spawn the `<name>` agent | Same as a role subagent, on `<role>` when the skill names one and on the agent's role otherwise. Put the body of `<svv-stack>/agents/<name>.md` at the top of the brief. |
 | Run the `<name>` skill | Read `<svv-stack>/skills/<name>/SKILL.md` and follow it. |
 | Ask the user | Ask in plain text and wait. |
 | Keep a todo list | The plan tool, if offered. Otherwise keep the list in your reply. |
