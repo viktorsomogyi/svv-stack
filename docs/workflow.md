@@ -21,7 +21,7 @@ fix_floor = "medium"
 | `remote` | The remote that holds the project's default branch and receives pushes. | `upstream` if the repo has it, otherwise `origin`. |
 | `branch_prefix` | Text that starts every branch a skill creates, except the ones that name their own prefix. | The user's GitHub name followed by a slash. See the following section. |
 | `worktree_root` | The folder that holds new worktrees, relative to the project root: the folder of the main checkout, which holds `.git`. For example, `.worktrees`. The `setup` skill asks for it. | None. A skill that needs it asks the user, and offers to save the answer. |
-| `fix_floor` | The lowest severity `hunt-and-verify` fixes when asked to fix what it confirms: `critical`, `high`, `medium`, or `low`. Bugs below it go to a backlog, and their candidates get cheaper verification. `none` turns the floor off: every confirmed bug is fixed, and every candidate gets full verification. A caller can set another floor for one run. | `medium` |
+| `fix_floor` | The lowest severity `hunt-and-verify` fixes when asked to fix what it confirms: `critical`, `high`, `medium`, `low`, or `none`. That skill describes its effect. | `medium` |
 
 ## Worktree folder
 
@@ -44,9 +44,6 @@ every skill you run for the request.
   fix use it. The project's instructions may name it instead.
 
 ## Branch prefixes
-
-The `deliver-bugfix` skill always uses `bug/`, whatever `branch_prefix` says.
-Every other skill that creates a branch uses `branch_prefix`.
 
 If `branch_prefix` isn't set, use the user's GitHub name followed by a slash,
 such as `octocat/`. Read the name from the `Logged in to github.com account

@@ -23,8 +23,7 @@ description, comments, and linked issues. Note the expected and observed
 behavior, versions, and any logs or stack traces.
 
 Also note the options the user gave with the request, as "Options you give in
-the request" in `workflow.md` describes: commit options, such as unsigned
-commits, and the upstream project if the repo is a fork.
+the request" in `workflow.md` describes.
 
 ## 2. Set up the worktree
 
@@ -88,7 +87,6 @@ Run the `fix-bug` skill in the worktree with these inputs:
 - The ticket as the source of the expected behavior.
 - The issue key as the ID.
 - The upstream fix from step 3 as a candidate fix, if there is one.
-- The commit options the user gave, if any.
 - Ask the user at the stop points.
 
 If `fix-bug` ends with any outcome but fixed, stop and pass its report to the
@@ -118,14 +116,6 @@ Open the PR as a draft with `gh pr create --draft`.
 
 ## Final report
 
-End with:
-
-- The ticket and a one-sentence root cause.
-- The upstream check: fixed upstream (with the commit), still upstream (with
-  the branches), not applicable, or skipped.
-- The reproducing test (`path:line`).
-- The alternatives and the chosen one, if there was more than one.
-- The complexity estimate.
-- The number of review rounds, and the findings: fixed, declined (with the
-  reason), accepted as known limitations, and suggestions left open.
-- The PR URL.
+End with the ticket, the `fix-bug` report, the upstream check (fixed upstream
+with the commit, still upstream with the branches, not applicable, or
+skipped), and the PR URL.
