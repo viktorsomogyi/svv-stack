@@ -1,0 +1,261 @@
+# HV-50: balance the topic usage count when a subscribe fails
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java [HV-42,HV-43,HV-50]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+index 629158c..94e46be 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+@@ -769,6 +769,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                     : getNonDurableSubscription(subscriptionName, startMessageId, initialPosition,
+                     startMessageRollbackDurationSec, readCompacted, subscriptionProperties);
+ 
++            AtomicBoolean usageCountReleased = new AtomicBoolean(false);
+             CompletableFuture<Consumer> future = subscriptionFuture.thenCompose(subscription -> {
+                 Consumer consumer = new Consumer(subscription, subType, topic, consumerId, priorityLevel,
+                         consumerName, isDurable, cnx, cnx.getAuthRole(), metadata,
+@@ -787,15 +788,14 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                                 log.warn("[{}][{}] {}", topic, subscriptionName, e.getMessage());
+                             }
+ 
+-                            decrementUsageCount();
+                             return FutureUtil.failedFuture(e);
+                         }
++                        usageCountReleased.set(true);
+                         if (log.isDebugEnabled()) {
+                             log.debug("[{}] [{}] [{}] Subscribe failed -- count: {}", topic, subscriptionName,
+                                     consumer.consumerName(), currentUsageCount());
+                         }
+ 
+-                        decrementUsageCount();
+                         return FutureUtil.failedFuture(
+                                 new BrokerServiceException("Connection was closed while the opening the cursor "));
+                     } else {
+@@ -807,7 +807,9 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+             });
+ 
+             future.exceptionally(ex -> {
+-                decrementUsageCount();
++                if (!usageCountReleased.get()) {
++                    decrementUsageCount();
++                }
+ 
+                 if (ex.getCause() instanceof ConsumerBusyException) {
+                     log.warn("[{}][{}] Consumer {} {} already connected", topic, subscriptionName, consumerId,
+@@ -896,7 +898,6 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+             public void openCursorFailed(ManagedLedgerException exception, Object ctx) {
+                 log.warn("[{}] Failed to create subscription for {}: {}", topic, subscriptionName,
+                         exception.getMessage());
+-                decrementUsageCount();
+                 subscriptionFuture.completeExceptionally(new PersistenceException(exception));
+                 if (exception instanceof ManagedLedgerFencedException) {
+                     // If the managed ledger has been fenced, we cannot continue using it. We need to close and reopen
+@@ -1005,8 +1006,8 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+ 
+         if (brokerService.pulsar().getConfiguration().isTransactionCoordinatorEnabled()) {
+             getBrokerService().getManagedLedgerFactory().asyncDelete(TopicName.get(MLPendingAckStore
+-                            .getTransactionPendingAckStoreSuffix(topic,
+-                                    Codec.encode(subscriptionName))).getPersistenceNamingEncoding(),
++                            .getTransactionPendingAckStoreSuffix(topic, subscriptionName))
++                            .getPersistenceNamingEncoding(),
+                     new AsyncCallbacks.DeleteLedgerCallback() {
+                         @Override
+                         public void deleteLedgerComplete(Object ctx) {
+@@ -2988,6 +2989,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                             throwable = throwable.getCause();
+                             if (throwable instanceof NotAllowedException) {
+                               publishContext.completed((NotAllowedException) throwable, -1, -1);
++                              decrementPendingWriteOpsAndCheck();
+                               return null;
+                             } else if (!(throwable instanceof ManagedLedgerException)) {
+                                 throwable = new ManagedLedgerException(throwable);
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicSubscribeUsageCountTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicSubscribeUsageCountTest.java
+new file mode 100644
+index 0000000..211e4c2
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicSubscribeUsageCountTest.java
+@@ -0,0 +1,186 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service.persistent;
++
++import static org.apache.pulsar.broker.BrokerTestUtil.spyWithClassAndConstructorArgs;
++import static org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest.createMockBookKeeper;
++import static org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest.createMockZooKeeper;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.spy;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.expectThrows;
++import io.netty.channel.Channel;
++import io.netty.channel.ChannelHandlerContext;
++import io.netty.channel.DefaultEventLoop;
++import io.netty.channel.EventLoopGroup;
++import io.netty.channel.nio.NioEventLoopGroup;
++import java.net.InetSocketAddress;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Map;
++import java.util.Optional;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ExecutionException;
++import java.util.concurrent.TimeUnit;
++import org.apache.bookkeeper.common.util.OrderedExecutor;
++import org.apache.bookkeeper.mledger.AsyncCallbacks.OpenCursorCallback;
++import org.apache.bookkeeper.mledger.ManagedCursor;
++import org.apache.bookkeeper.mledger.ManagedLedger;
++import org.apache.bookkeeper.mledger.ManagedLedgerException;
++import org.apache.bookkeeper.mledger.ManagedLedgerFactory;
++import org.apache.bookkeeper.mledger.impl.ManagedCursorImpl;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.broker.ServiceConfiguration;
++import org.apache.pulsar.broker.namespace.NamespaceService;
++import org.apache.pulsar.broker.resources.NamespaceResources;
++import org.apache.pulsar.broker.resources.PulsarResources;
++import org.apache.pulsar.broker.service.BrokerService;
++import org.apache.pulsar.broker.service.PulsarCommandSenderImpl;
++import org.apache.pulsar.broker.service.ServerCnx;
++import org.apache.pulsar.broker.service.SubscriptionOption;
++import org.apache.pulsar.client.impl.PulsarClientImpl;
++import org.apache.pulsar.common.api.proto.CommandSubscribe.InitialPosition;
++import org.apache.pulsar.common.api.proto.CommandSubscribe.SubType;
++import org.apache.pulsar.common.naming.NamespaceBundle;
++import org.apache.pulsar.compaction.Compactor;
++import org.apache.pulsar.metadata.api.MetadataStore;
++import org.apache.pulsar.metadata.impl.ZKMetadataStore;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class PersistentTopicSubscribeUsageCountTest {
++
++    private static final String TOPIC_NAME = "persistent://prop/use/ns-abc/usage-count-topic";
++
++    private PulsarService pulsar;
++    private BrokerService brokerService;
++    private ServerCnx serverCnx;
++    private MetadataStore store;
++    private ManagedLedger ledgerMock;
++    private ManagedCursor cursorMock;
++    private OrderedExecutor executor;
++    private EventLoopGroup eventLoopGroup;
++
++    @BeforeMethod(alwaysRun = true)
++    public void setup() throws Exception {
++        eventLoopGroup = new NioEventLoopGroup();
++        executor = OrderedExecutor.newBuilder().numThreads(1).build();
++        ServiceConfiguration svcConfig = spy(ServiceConfiguration.class);
++        svcConfig.setAdvertisedAddress("localhost");
++        svcConfig.setBrokerShutdownTimeoutMs(0L);
++        svcConfig.setClusterName("pulsar-cluster");
++        pulsar = spyWithClassAndConstructorArgs(PulsarService.class, svcConfig);
++        doReturn(svcConfig).when(pulsar).getConfiguration();
++        doReturn(mock(Compactor.class)).when(pulsar).getCompactor();
++        doReturn(mock(ManagedLedgerFactory.class)).when(pulsar).getManagedLedgerFactory();
++        doReturn(mock(PulsarClientImpl.class)).when(pulsar).getClient();
++        doReturn(createMockBookKeeper(executor)).when(pulsar).getBookKeeperClient();
++        doReturn(executor).when(pulsar).getOrderedExecutor();
++
++        store = new ZKMetadataStore(createMockZooKeeper());
++        PulsarResources pulsarResources = spyWithClassAndConstructorArgs(PulsarResources.class, store, store);
++        NamespaceResources nsr = spyWithClassAndConstructorArgs(NamespaceResources.class, store, store, 30);
++        doReturn(nsr).when(pulsarResources).getNamespaceResources();
++        doReturn(pulsarResources).when(pulsar).getPulsarResources();
++        doReturn(store).when(pulsar).getLocalMetadataStore();
++        doReturn(store).when(pulsar).getConfigurationMetadataStore();
++
++        brokerService = spyWithClassAndConstructorArgs(BrokerService.class, pulsar, eventLoopGroup);
++        doReturn(brokerService).when(pulsar).getBrokerService();
++
++        serverCnx = spyWithClassAndConstructorArgs(ServerCnx.class, pulsar);
++        doReturn(true).when(serverCnx).isActive();
++        doReturn(true).when(serverCnx).isWritable();
++        doReturn(new InetSocketAddress("localhost", 1234)).when(serverCnx).clientAddress();
++        doReturn(new PulsarCommandSenderImpl(null, serverCnx)).when(serverCnx).getCommandSender();
++        ChannelHandlerContext ctx = mock(ChannelHandlerContext.class);
++        Channel channel = mock(Channel.class);
++        doReturn(spy(DefaultEventLoop.class)).when(channel).eventLoop();
++        doReturn(channel).when(ctx).channel();
++        doReturn(ctx).when(serverCnx).ctx();
++
++        NamespaceService nsSvc = mock(NamespaceService.class);
++        doReturn(CompletableFuture.completedFuture(mock(NamespaceBundle.class))).when(nsSvc).getBundleAsync(any());
++        doReturn(nsSvc).when(pulsar).getNamespaceService();
++        doReturn(true).when(nsSvc).isServiceUnitOwned(any());
++        doReturn(true).when(nsSvc).isServiceUnitActive(any());
++        doReturn(CompletableFuture.completedFuture(true)).when(nsSvc).checkTopicOwnership(any());
++
++        ledgerMock = mock(ManagedLedger.class);
++        cursorMock = mock(ManagedCursorImpl.class);
++        doReturn(new ArrayList<>()).when(ledgerMock).getCursors();
++        doReturn("mockCursor").when(cursorMock).getName();
++        doReturn(true).when(cursorMock).isDurable();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void teardown() throws Exception {
++        brokerService.getTopics().clear();
++        brokerService.close();
++        pulsar.close();
++        store.close();
++        executor.shutdownNow();
++        eventLoopGroup.shutdownGracefully().get();
++    }
++
++    private SubscriptionOption subscriptionOption(String subscriptionName) {
++        return SubscriptionOption.builder().cnx(serverCnx).subscriptionName(subscriptionName).consumerId(1)
++                .subType(SubType.Exclusive).priorityLevel(0).consumerName("consumer").isDurable(true)
++                .startMessageId(null).metadata(Collections.emptyMap()).readCompacted(false)
++                .initialPosition(InitialPosition.Latest).subscriptionProperties(Optional.empty())
++                .startMessageRollbackDurationSec(0).replicatedSubscriptionStateArg(false).keySharedMeta(null)
++                .build();
++    }
++
++    @Test
++    public void testOpenCursorFailureDoesNotUnderflowUsageCount() throws Exception {
++        doAnswer(invocation -> {
++            ((OpenCursorCallback) invocation.getArgument(4))
++                    .openCursorFailed(new ManagedLedgerException("simulated open cursor failure"), null);
++            return null;
++        }).when(ledgerMock).asyncOpenCursor(anyString(), any(InitialPosition.class), any(Map.class),
++                any(Map.class), any(OpenCursorCallback.class), any());
++
++        PersistentTopic topic = new PersistentTopic(TOPIC_NAME, ledgerMock, brokerService);
++        CompletableFuture<?> future = topic.subscribe(subscriptionOption("sub"));
++        expectThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
++        assertEquals(topic.currentUsageCount(), 0);
++    }
++
++    @Test
++    public void testInactiveConnectionDuringSubscribeDoesNotUnderflowUsageCount() throws Exception {
++        doAnswer(invocation -> {
++            ((OpenCursorCallback) invocation.getArgument(4)).openCursorComplete(cursorMock, null);
++            return null;
++        }).when(ledgerMock).asyncOpenCursor(anyString(), any(InitialPosition.class), any(Map.class),
++                any(Map.class), any(OpenCursorCallback.class), any());
++        doReturn(false).when(serverCnx).isActive();
++
++        PersistentTopic topic = new PersistentTopic(TOPIC_NAME, ledgerMock, brokerService);
++        CompletableFuture<?> future = topic.subscribe(subscriptionOption("sub"));
++        expectThrows(ExecutionException.class, () -> future.get(10, TimeUnit.SECONDS));
++        assertEquals(topic.currentUsageCount(), 0);
++    }
++}

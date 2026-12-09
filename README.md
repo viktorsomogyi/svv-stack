@@ -23,7 +23,7 @@ each kind of work to a model.
 | `svv-stack:code-review` | Review a branch or PR and have an independent reviewer validate every finding. |
 | `svv-stack:review-loop` | Run review and fix rounds until a review comes back clean. |
 | `svv-stack:fix-bug` | Fix a bug that's already been found, such as a `hunt-and-verify` finding: reproduce, fix, review, and commit. No ticket or PR needed. |
-| `svv-stack:deliver-bugfix` | Take a bug from an issue tracker to a draft PR: read the ticket, run `fix-bug`, and open the PR. |
+| `svv-stack:deliver-bugfix` | Take a bug from an issue tracker to a draft PR: read the ticket, check a forked project's upstream for an existing fix, run `fix-bug`, and open the PR. |
 | `svv-stack:domain-modeling` | Sharpen domain language and relationships while designing, test concrete scenarios, and maintain the glossary and ADRs. |
 | `svv-stack:software-design` | Guard module responsibilities, interfaces, and dependencies before and during larger changes, and assess holistic design during review. |
 

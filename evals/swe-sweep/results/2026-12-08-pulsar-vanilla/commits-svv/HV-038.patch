@@ -1,0 +1,231 @@
+# HV-38: release entries the streaming entry reader drops
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReader.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReader.java
+index 85083da..a4382fc 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReader.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReader.java
+@@ -153,6 +153,11 @@ public class StreamingEntryReader implements AsyncCallbacks.ReadEntryCallback, W
+ 
+     private void internalReadEntryComplete(Entry entry, Object ctx) {
+         PendingReadEntryRequest pendingReadEntryRequest = (PendingReadEntryRequest) ctx;
++        if (!isIssued(pendingReadEntryRequest)) {
++            entry.release();
++            pendingReadEntryRequest.recycle();
++            return;
++        }
+         pendingReadEntryRequest.entry = entry;
+         readFailureBackoff.reduceToHalf();
+         Entry readEntry;
+@@ -165,6 +170,8 @@ public class StreamingEntryReader implements AsyncCallbacks.ReadEntryCallback, W
+                 //Cancel remaining requests and reset cursor if maxReadSizeByte exceeded.
+                 if (currentReadSizeByte.get() > maxReadSizeByte) {
+                     cancelReadRequests(readEntry.getPosition());
++                    readEntry.release();
++                    firstPendingReadEntryRequest.recycle();
+                     dispatcher.canReadMoreEntries(false);
+                     STATE_UPDATER.set(this, State.Completed);
+                     return;
+@@ -184,6 +191,15 @@ public class StreamingEntryReader implements AsyncCallbacks.ReadEntryCallback, W
+         }
+     }
+ 
++    private boolean isIssued(PendingReadEntryRequest request) {
++        for (PendingReadEntryRequest issued : issuedReads) {
++            if (issued == request) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     @Override
+     public void readEntryFailed(ManagedLedgerException exception, Object ctx) {
+         // Don't block caller thread, complete read entry fail with dispatcher dedicated thread.
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReaderLeakTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReaderLeakTest.java
+new file mode 100644
+index 0000000..19e697a
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReaderLeakTest.java
+@@ -0,0 +1,183 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service.streamingdispatch;
++
++import static org.awaitility.Awaitility.await;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.never;
++import static org.mockito.Mockito.times;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertTrue;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import io.netty.channel.EventLoopGroup;
++import io.netty.channel.nio.NioEventLoopGroup;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.CopyOnWriteArrayList;
++import java.util.concurrent.TimeUnit;
++import org.apache.bookkeeper.common.util.OrderedExecutor;
++import org.apache.bookkeeper.mledger.AsyncCallbacks;
++import org.apache.bookkeeper.mledger.Entry;
++import org.apache.bookkeeper.mledger.impl.EntryImpl;
++import org.apache.bookkeeper.mledger.impl.ManagedCursorImpl;
++import org.apache.bookkeeper.mledger.impl.ManagedLedgerImpl;
++import org.apache.bookkeeper.mledger.impl.PositionImpl;
++import org.apache.pulsar.broker.service.BrokerService;
++import org.apache.pulsar.broker.service.persistent.PersistentTopic;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class StreamingEntryReaderLeakTest {
++
++    private static final int ENTRY_SIZE = 10;
++
++    private OrderedExecutor orderedExecutor;
++    private EventLoopGroup eventLoopGroup;
++    private ManagedCursorImpl cursor;
++    private StreamingDispatcher dispatcher;
++    private StreamingEntryReader reader;
++    private List<Object[]> issuedReads;
++    private List<ByteBuf> buffers;
++
++    @BeforeMethod
++    public void setup() {
++        orderedExecutor = OrderedExecutor.newBuilder().numThreads(1).name("streaming-leak-test").build();
++        eventLoopGroup = new NioEventLoopGroup(1);
++        issuedReads = new CopyOnWriteArrayList<>();
++        buffers = new ArrayList<>();
++
++        cursor = mock(ManagedCursorImpl.class);
++        ManagedLedgerImpl managedLedger = mock(ManagedLedgerImpl.class);
++        PersistentTopic topic = mock(PersistentTopic.class);
++        BrokerService brokerService = mock(BrokerService.class);
++        dispatcher = mock(StreamingDispatcher.class);
++
++        when(topic.getBrokerService()).thenReturn(brokerService);
++        when(topic.getName()).thenReturn("topic");
++        when(brokerService.getTopicOrderedExecutor()).thenReturn(orderedExecutor);
++        when(brokerService.executor()).thenReturn(eventLoopGroup);
++        when(dispatcher.getName()).thenReturn("dispatcher");
++        when(cursor.getName()).thenReturn("cursor");
++        when(cursor.getReadPosition()).thenReturn(PositionImpl.get(1, 0));
++        when(cursor.getManagedLedger()).thenReturn(managedLedger);
++        when(managedLedger.isValidPosition(any())).thenReturn(true);
++        when(managedLedger.hasMoreEntries(any())).thenReturn(true);
++        when(managedLedger.getNextValidPosition(any())).thenAnswer(invocation -> {
++            PositionImpl position = invocation.getArgument(0);
++            return PositionImpl.get(position.getLedgerId(), position.getEntryId() + 1);
++        });
++        doAnswer(invocation -> {
++            issuedReads.add(new Object[]{invocation.getArgument(0), invocation.getArgument(2)});
++            return null;
++        }).when(managedLedger).asyncReadEntry(any(), any(), any());
++
++        reader = new StreamingEntryReader(cursor, dispatcher, topic);
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void cleanup() {
++        orderedExecutor.shutdownNow();
++        eventLoopGroup.shutdownGracefully();
++    }
++
++    private ByteBuf completeRead(int index) {
++        Object[] read = issuedReads.get(index);
++        PositionImpl position = (PositionImpl) read[0];
++        ByteBuf buffer = Unpooled.wrappedBuffer(new byte[ENTRY_SIZE]);
++        EntryImpl entry = EntryImpl.create(position.getLedgerId(), position.getEntryId(), buffer);
++        buffer.release();
++        buffers.add(buffer);
++        ((AsyncCallbacks.ReadEntryCallback) reader).readEntryComplete(entry, read[1]);
++        return buffer;
++    }
++
++    private void awaitAllBuffersReleased() {
++        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> {
++            for (ByteBuf buffer : buffers) {
++                assertEquals(buffer.refCnt(), 0);
++            }
++        });
++    }
++
++    @Test
++    public void testEntryReleasedWhenMaxReadSizeExceeded() {
++        reader.asyncReadEntries(3, ENTRY_SIZE / 2, null);
++        assertEquals(issuedReads.size(), 3);
++
++        completeRead(0);
++        await().atMost(10, TimeUnit.SECONDS)
++                .untilAsserted(() -> assertEquals(reader.getState(), StreamingEntryReader.State.Completed));
++        verify(cursor).seek(PositionImpl.get(1, 0));
++
++        completeRead(1);
++        completeRead(2);
++
++        awaitAllBuffersReleased();
++        verify(dispatcher, never()).readEntryComplete(any(), any());
++    }
++
++    @Test
++    public void testInFlightEntriesReleasedAfterCancel() {
++        reader.asyncReadEntries(3, Long.MAX_VALUE, null);
++        assertEquals(issuedReads.size(), 3);
++
++        assertTrue(reader.cancelReadRequests());
++        await().atMost(10, TimeUnit.SECONDS)
++                .untilAsserted(() -> assertEquals(reader.getState(), StreamingEntryReader.State.Canceled));
++
++        completeRead(0);
++        completeRead(1);
++        completeRead(2);
++
++        awaitAllBuffersReleased();
++        verify(dispatcher, never()).readEntryComplete(any(), any());
++    }
++
++    @Test
++    public void testEntriesDispatchedWhenNotCanceled() {
++        List<Entry> dispatched = new CopyOnWriteArrayList<>();
++        doAnswer(invocation -> {
++            dispatched.add(invocation.getArgument(0));
++            return null;
++        }).when(dispatcher).readEntryComplete(any(), any());
++
++        reader.asyncReadEntries(3, Long.MAX_VALUE, null);
++        assertEquals(issuedReads.size(), 3);
++
++        completeRead(2);
++        completeRead(1);
++        completeRead(0);
++
++        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> assertEquals(dispatched.size(), 3));
++        verify(dispatcher, times(3)).readEntryComplete(any(), any());
++        for (int i = 0; i < 3; i++) {
++            assertEquals(dispatched.get(i).getEntryId(), i);
++            assertEquals(buffers.get(2 - i).refCnt(), 1);
++            dispatched.get(i).release();
++        }
++        awaitAllBuffersReleased();
++    }
++}

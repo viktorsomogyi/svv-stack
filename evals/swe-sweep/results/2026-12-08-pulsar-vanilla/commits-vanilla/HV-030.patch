@@ -1,0 +1,115 @@
+# HV-30: PersistentTopic.publishTxnMessage: decrement pending writes when append is not allowed
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java [HV-30,HV-52]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+index 629158c..1d57b6d 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+@@ -1983,8 +1983,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+         List<CompletableFuture<String>> futures = Lists.newArrayList();
+         CompletableFuture<Set<String>> availableBookiesFuture =
+                 brokerService.pulsar().getPulsarResources().getBookieResources().listAvailableBookiesAsync();
+-        futures.add(availableBookiesFuture.handle((strings, throwable) -> null));
+-        availableBookiesFuture.whenComplete((bookies, e) -> {
++        CompletableFuture<Set<String>> ledgersInfoFuture = availableBookiesFuture.whenComplete((bookies, e) -> {
+             if (e != null) {
+                 log.error("[{}] Failed to fetch available bookies.", topic, e);
+                 statFuture.completeExceptionally(e);
+@@ -2104,7 +2103,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                                     schemaLedgerInfo.entries = metadata.getLastEntryId() + 1;
+                                     schemaLedgerInfo.size = metadata.getLength();
+                                     if (includeLedgerMetadata) {
+-                                        info.metadata = metadata.toSafeString();
++                                        schemaLedgerInfo.metadata = metadata.toSafeString();
+                                     }
+                                     stats.schemaLedgers.add(schemaLedgerInfo);
+                                     completableFuture.complete(null);
+@@ -2129,7 +2128,9 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+         } else {
+             schemaStoreLedgersFuture.complete(null);
+         }
+-        schemaStoreLedgersFuture.thenRun(() -> {
++        // wait until the ledgers info has been populated, so that all the ledger metadata futures are registered
++        schemaStoreLedgersFuture.thenCombine(ledgersInfoFuture.handle((bookies, e) -> null), (a, b) -> null)
++                .thenRun(() -> {
+             if (futures != null) {
+                 FutureUtil.waitForAll(futures).handle((res, ex) -> {
+                     statFuture.complete(stats);
+@@ -2988,6 +2989,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                             throwable = throwable.getCause();
+                             if (throwable instanceof NotAllowedException) {
+                               publishContext.completed((NotAllowedException) throwable, -1, -1);
++                              decrementPendingWriteOpsAndCheck();
+                               return null;
+                             } else if (!(throwable instanceof ManagedLedgerException)) {
+                                 throwable = new ManagedLedgerException(throwable);
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPublishPendingWritesTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPublishPendingWritesTest.java
+new file mode 100644
+index 0000000..47c40e0
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPublishPendingWritesTest.java
+@@ -0,0 +1,65 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service.persistent;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyLong;
++import static org.mockito.Mockito.CALLS_REAL_METHODS;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import java.util.concurrent.atomic.AtomicLong;
++import org.apache.pulsar.broker.service.BrokerServiceException.NotAllowedException;
++import org.apache.pulsar.broker.service.Topic;
++import org.apache.pulsar.broker.transaction.buffer.TransactionBuffer;
++import org.apache.pulsar.client.api.transaction.TxnID;
++import org.apache.pulsar.common.util.FutureUtil;
++import org.powermock.reflect.Whitebox;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class PersistentTopicTxnPublishPendingWritesTest {
++
++    @Test
++    public void testPendingWriteOpsDecrementedWhenTxnAppendNotAllowed() {
++        PersistentTopic topic = mock(PersistentTopic.class, CALLS_REAL_METHODS);
++        AtomicLong pendingWriteOps = new AtomicLong(0);
++        Whitebox.setInternalState(topic, "pendingWriteOps", pendingWriteOps);
++        Whitebox.setInternalState(topic, "isFenced", false);
++
++        MessageDeduplication deduplication = mock(MessageDeduplication.class);
++        when(deduplication.isDuplicate(any(), any())).thenReturn(MessageDeduplication.MessageDupStatus.NotDup);
++        Whitebox.setInternalState(topic, "messageDeduplication", deduplication);
++
++        TransactionBuffer transactionBuffer = mock(TransactionBuffer.class);
++        when(transactionBuffer.appendBufferToTxn(any(), anyLong(), any()))
++                .thenReturn(FutureUtil.failedFuture(new NotAllowedException("not allowed")));
++        Whitebox.setInternalState(topic, "transactionBuffer", transactionBuffer);
++
++        Topic.PublishContext publishContext = mock(Topic.PublishContext.class);
++        when(publishContext.isChunked()).thenReturn(true);
++
++        ByteBuf payload = Unpooled.wrappedBuffer(new byte[10]);
++        topic.publishTxnMessage(new TxnID(1, 1), payload, publishContext);
++
++        assertEquals(pendingWriteOps.get(), 0);
++    }
++}

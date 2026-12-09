@@ -1,0 +1,139 @@
+# HV-40: use the default trust store for a blank auto-refresh trust path
+# Shared with other commits (combined final diff): pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java [HV-32,HV-40]
+diff --git a/pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java b/pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java
+index d116cf5..74393b8 100644
+--- a/pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java
++++ b/pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java
+@@ -248,9 +248,11 @@ public class SecurityUtility {
+         sslContexBuilder.keyManager(keyManager);
+         if (allowInsecureConnection) {
+             sslContexBuilder.trustManager(InsecureTrustManagerFactory.INSTANCE);
+-        } else {
++        } else if (StringUtils.isNotBlank(trustCertsFilePath)) {
+             TrustManagerProxy trustManager = new TrustManagerProxy(trustCertsFilePath, refreshDurationSec, executor);
+             sslContexBuilder.trustManager(trustManager);
++        } else {
++            sslContexBuilder.trustManager((File) null);
+         }
+         return sslContexBuilder.build();
+     }
+@@ -493,8 +495,9 @@ public class SecurityUtility {
+             String currentLine = null;
+ 
+             // Jump to the first line after -----BEGIN [RSA] PRIVATE KEY-----
+-            while ((currentLine = reader.readLine()) != null && !currentLine.startsWith("-----BEGIN")) {
+-                reader.readLine();
++            currentLine = reader.readLine();
++            while (currentLine != null && !currentLine.startsWith("-----BEGIN")) {
++                currentLine = reader.readLine();
+             }
+ 
+             // Stop (and skip) at the last line that has, say, -----END [RSA] PRIVATE KEY-----
+diff --git a/pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityAutoRefreshBlankTrustTest.java b/pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityAutoRefreshBlankTrustTest.java
+new file mode 100644
+index 0000000..bd4f562
+--- /dev/null
++++ b/pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityAutoRefreshBlankTrustTest.java
+@@ -0,0 +1,68 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.common.util;
++
++import static org.testng.Assert.assertNotNull;
++import static org.testng.Assert.assertTrue;
++import io.netty.handler.ssl.SslContext;
++import io.netty.handler.ssl.SslProvider;
++import java.io.File;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.DataProvider;
++import org.testng.annotations.Test;
++
++public class SecurityUtilityAutoRefreshBlankTrustTest {
++
++    private static final String LEAF_CHAIN = resourcePath("ssl/cert-bundle/leaf-chain.pem");
++    private static final String LEAF_KEY = resourcePath("ssl/cert-bundle/leaf-key.pem");
++
++    private ScheduledExecutorService executor;
++
++    @BeforeMethod
++    public void setup() {
++        executor = Executors.newSingleThreadScheduledExecutor();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void cleanup() {
++        executor.shutdownNow();
++    }
++
++    @DataProvider
++    public Object[][] blankTrustPaths() {
++        return new Object[][] {{""}, {null}, {"  "}};
++    }
++
++    @Test(dataProvider = "blankTrustPaths")
++    public void testBlankTrustPathUsesDefaultTrustStore(String trustCertsFilePath) throws Exception {
++        SslContext sslContext = SecurityUtility.createAutoRefreshSslContextForClient(SslProvider.JDK, false,
++                trustCertsFilePath, LEAF_CHAIN, LEAF_KEY, "TLS", 3600, executor);
++
++        assertNotNull(sslContext);
++        assertTrue(sslContext.isClient());
++    }
++
++    private static String resourcePath(String name) {
++        return new File(SecurityUtilityAutoRefreshBlankTrustTest.class.getClassLoader().getResource(name).getFile())
++                .getAbsolutePath();
++    }
++}
+diff --git a/pulsar-common/src/test/resources/ssl/cert-bundle/leaf-key.pem b/pulsar-common/src/test/resources/ssl/cert-bundle/leaf-key.pem
+new file mode 100644
+index 0000000..0c894ec
+--- /dev/null
++++ b/pulsar-common/src/test/resources/ssl/cert-bundle/leaf-key.pem
+@@ -0,0 +1,28 @@
++-----BEGIN PRIVATE KEY-----
++MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQCvsGPERpWEDY/a
++VRFG4ZFngyZdwic2KDf/ldL8arV+QZi8z7M+SU7ctkVBO38C1XmiNzHxeVMMdiaQ
++6G+AHdTwUI8rAGGguI/UP4zZvw1/1Ufn8z1gF6gVDdFMuDytDbLqeGMdumqkRtGI
++FxGHR343CKPVqpOttLzMn74uefiD0k1hETs1nKo0vuSh3sm6akUpcmO/aN3Mbbm5
++e0BDf91PkTeTmFzxTwqFzoRFEl/In62n3Jc8a40TAwcbNR+3ZWkhy6zRH7OL8k0D
++xTP1AHT/JJcAuQIsr6kyU2jp3tWny3hUDgheZHo1Ai/85Xr9c/QieYj/rvFBUBAe
++X/OvWIDVAgMBAAECggEALvk/64IdxtVjcXJOML/twxnfP7FCD6pYMpdp9oBHb271
++egIkgBJUqhF32dWhA251W4hba59PM6VBcXwcF8qiHPDFHq+26qR+HDcznyKEZvnt
++BFjWP6ODlsF/hP47ht+DR0qR4ahui+a9biAQ2TUly2wdderqGkcZNbK+RCnrZr75
++qT9zJNARGfs/FLPZtI44TDyBsf7x8NtiudV/Ns0Vv83Fh700IHFOXT6AW/xr16x+
++coy0StGi+GqcLD/vikEy4dWFo8MfU04TsuiIPRlaktlKfglafDzA+mdiLJ8q/zAP
++SZAPPtNNxMtC5qsJOYpgw/Oe9GgUNWN/htfLxVq17wKBgQDkGlcyQq0wbrizhu1l
++RTtBM1wPYnC5oCatp+Mx52cWcja3fLeMcNQnmtxinrzFpSIjpHmhqG6+c7G/IUvF
++eeWEnMvYvI/MiPOabsMOa+6DyMI9XP1JTKPhQmRKpXNY8jjq/2daJtHlEs2r5tbd
++mvZ81K6R4l9wLeJd/vcAuSi9PwKBgQDFLQbGQj3Z4/+WWDIKxQb44WF2HJqUxgL0
++/yVW3v8BIU+GBVIz9pJpNc7vWTKqUU1AgsCh2znT9iCwDRP3C1c3jcRAByOiobPU
++ZYmt8fHxvEUvHO5YQmNoSN+HSEd3CRTIuZekfvZsqb87qL9hUqEydS63CRrP9GEy
++x1+8ZjM46wKBgQDgSco9gHR9MBHrbRvWvTljhhXahsgirgf6Lx/l/QxPdOS6jSaK
++MJNbkhlr23vwt8wW0e5Ld6vVFzvKnPm9Znu5ZtfF+LtIuc0WqByh/Jzd9jSQU/Q1
++8+ccYsTs5TzDVAGFiLdeXNd8cH3NrsDNzEbcPeCdT8LaMjPoiwDjNC2LzwKBgQCB
++IUPWg3tOP2sbYxcixnYSeEgDuifiVuuI16/0fIY0j0QtWT7EmS65iGvFhH0R3bzi
++Cr9tQM1Wa1Js+aOhnuO3ljh4VjSYRZ4n83d/W3w//DSy7heJ5bCEk3UQe92Rr3jV
++G/ab3Co2b9S1lYYAjsTS7rtxU50jo8AkKT4hfCz/kQKBgAsg/CQHi1WN/wNc0oZ3
++GGYwlbANjKnWIsefotp2DxLa9/6gcsE8DlRW5MKBBI96yMT/AHBICTY0trtbChiW
++Y/S56ghbl5AvcPEij33hUKKm8inW/GHvZEKYvhtv6ViAU9bx6aRIo9S5ipdOvGGa
++WQdC6ji2N8aSkj0MRgwzVTTm
++-----END PRIVATE KEY-----

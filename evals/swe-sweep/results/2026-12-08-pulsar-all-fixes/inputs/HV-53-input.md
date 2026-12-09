@@ -1,0 +1,5 @@
+# HV-53: give each message unpacked from a batch its own properties
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit 4464176 (review only `git diff 4464176...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-53): pulsar-client-admin TopicsImpl.getIndividualMsgsFromBatch put every single message's properties into one map shared by all MessageImpls of the batch (MessageImpl keeps an unmodifiable view), so peek/examine/getMessageById returned the union of properties. Fix: per-message TreeMap copy of the entry properties. Scope: that method. New test class TopicsImplBatchPropertiesTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

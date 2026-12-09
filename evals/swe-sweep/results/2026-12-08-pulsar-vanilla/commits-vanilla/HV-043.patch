@@ -1,0 +1,53 @@
+# HV-43: TopicsBase.publishMessagesToPartition: return after rejecting partitioned topic name
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/rest/TopicsBasePartitionedNameTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/rest/TopicsBasePartitionedNameTest.java
+new file mode 100644
+index 0000000..7ce2545
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/rest/TopicsBasePartitionedNameTest.java
+@@ -0,0 +1,46 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.rest;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.CALLS_REAL_METHODS;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.times;
++import static org.mockito.Mockito.verify;
++import javax.ws.rs.container.AsyncResponse;
++import org.apache.pulsar.common.naming.TopicName;
++import org.apache.pulsar.websocket.data.ProducerMessages;
++import org.powermock.reflect.Whitebox;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class TopicsBasePartitionedNameTest {
++
++    @Test
++    public void testPublishToPartitionRejectsPartitionedTopicName() {
++        TopicsBase topics = mock(TopicsBase.class, CALLS_REAL_METHODS);
++        Whitebox.setInternalState(topics, "topicName",
++                TopicName.get("persistent://tenant/ns/topic-partition-0"));
++        AsyncResponse asyncResponse = mock(AsyncResponse.class);
++
++        topics.publishMessagesToPartition(asyncResponse, new ProducerMessages(), false, 0);
++
++        verify(asyncResponse, times(1)).resume(any(Throwable.class));
++    }
++}

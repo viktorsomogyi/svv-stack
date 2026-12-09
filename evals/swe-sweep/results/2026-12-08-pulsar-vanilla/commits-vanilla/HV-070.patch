@@ -1,0 +1,40 @@
+# HV-70: Python function context del_counter: call state context delete_key
+# Shared with other commits (combined final diff): pulsar-functions/instance/src/main/python/contextimpl.py [HV-60,HV-68,HV-70], pulsar-functions/instance/src/main/python/state_context.py [HV-60,HV-68,HV-70]
+diff --git a/pulsar-functions/instance/src/main/python/contextimpl.py b/pulsar-functions/instance/src/main/python/contextimpl.py
+index 2761862..336861c 100644
+--- a/pulsar-functions/instance/src/main/python/contextimpl.py
++++ b/pulsar-functions/instance/src/main/python/contextimpl.py
+@@ -234,7 +234,7 @@ class ContextImpl(pulsar.Context):
+     return self.state_context.get_amount(key)
+ 
+   def del_counter(self, key):
+-    return self.state_context.delete(key)
++    return self.state_context.delete_key(key)
+ 
+   def put_state(self, key, value):
+     return self.state_context.put(key, value)
+diff --git a/pulsar-functions/instance/src/main/python/state_context.py b/pulsar-functions/instance/src/main/python/state_context.py
+index 87dcb53..485c63b 100644
+--- a/pulsar-functions/instance/src/main/python/state_context.py
++++ b/pulsar-functions/instance/src/main/python/state_context.py
+@@ -84,6 +84,10 @@ class StateContext(object):
+     def get_amount(self, key):
+         pass
+ 
++    @abstractmethod
++    def delete_key(self, key):
++        pass
++
+ 
+ class NullStateContext(StateContext):
+     """A state context that does nothing"""
+@@ -100,6 +104,9 @@ class NullStateContext(StateContext):
+     def get_amount(self, key):
+         return None
+ 
++    def delete_key(self, key):
++        return
++
+ 
+ class BKManagedStateContext(StateContext):
+     """A state context that access bookkeeper managed state"""

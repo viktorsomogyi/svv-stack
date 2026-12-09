@@ -1,0 +1,301 @@
+# HV-22: keep the offload info of the last ledger when reopening a managed ledger
+# Shared with other commits (combined final diff): managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java [HV-15,HV-22,HV-35,HV-78], pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java [HV-21,HV-22,HV-30,HV-31]
+diff --git a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
+index 87f97ca..f66993b 100644
+--- a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
++++ b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
+@@ -223,6 +223,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+ 
+     private static final Random random = new Random(System.currentTimeMillis());
+     private long maximumRolloverTimeMs;
++    private long maximumRolloverTimeBaseMs;
+     protected final Supplier<Boolean> mlOwnershipChecker;
+ 
+     volatile PositionImpl lastConfirmedEntry;
+@@ -326,6 +327,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+         this.uninitializedCursors = Maps.newHashMap();
+         this.clock = config.getClock();
+ 
++        this.maximumRolloverTimeBaseMs = config.getMaximumRolloverTimeMs();
+         // Get the next rollover time. Add a random value upto 5% to avoid rollover multiple ledgers at the same time
+         this.maximumRolloverTimeMs = getMaximumRolloverTimeMs(config);
+         this.mlOwnershipChecker = mlOwnershipChecker;
+@@ -369,6 +371,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                 // Last ledger stat may be zeroed, we must update it
+                 if (!ledgers.isEmpty()) {
+                     final long id = ledgers.lastKey();
++                    final LedgerInfo lastLedgerInfo = ledgers.get(id);
+                     OpenCallback opencb = (rc, lh, ctx1) -> {
+                         executor.executeOrdered(name, safeRun(() -> {
+                             mbean.endDataLedgerOpenOp();
+@@ -376,7 +379,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                                 log.debug("[{}] Opened ledger {}: {}", name, id, BKException.getMessage(rc));
+                             }
+                             if (rc == BKException.Code.OK) {
+-                                LedgerInfo info = LedgerInfo.newBuilder().setLedgerId(id)
++                                LedgerInfo info = lastLedgerInfo.toBuilder()
+                                         .setEntries(lh.getLastAddConfirmed() + 1).setSize(lh.getLength())
+                                         .setTimestamp(clock.millis()).build();
+                                 ledgers.put(id, info);
+@@ -392,8 +395,13 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                                     initializeBookKeeper(callback);
+                                 }
+                             } else if (isNoSuchLedgerExistsException(rc)) {
+-                                log.warn("[{}] Ledger not found: {}", name, ledgers.lastKey());
+-                                ledgers.remove(ledgers.lastKey());
++                                if (lastLedgerInfo.hasOffloadContext()
++                                        && lastLedgerInfo.getOffloadContext().getComplete()) {
++                                    log.info("[{}] Ledger {} not found in bookkeeper but it is offloaded", name, id);
++                                } else {
++                                    log.warn("[{}] Ledger not found: {}", name, id);
++                                    ledgers.remove(id);
++                                }
+                                 initializeBookKeeper(callback);
+                             } else {
+                                 log.error("[{}] Failed to open ledger {}: {}", name, id, BKException.getMessage(rc));
+@@ -1768,10 +1776,14 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+         } else {
+             LedgerInfo ledgerInfo = ledgers.get(ledgerId);
+             if (ledgerInfo == null || ledgerInfo.getEntries() == 0) {
+-                // Cursor is pointing to a empty ledger, there's no need to try opening it. Skip this ledger and
+-                // move to the next one
+-                opReadEntry.updateReadPosition(new PositionImpl(opReadEntry.readPosition.getLedgerId() + 1, 0));
+-                opReadEntry.checkReadCompletion();
++                // Cursor is pointing to an empty or missing ledger, there's no need to try opening it. Skip it and
++                // move to the next one, or complete the read with what was read so far if there is no later ledger
++                if (ledgers.higherKey(ledgerId) == null) {
++                    opReadEntry.completeRead();
++                } else {
++                    opReadEntry.updateReadPosition(new PositionImpl(ledgerId + 1, 0));
++                    opReadEntry.checkReadCompletion();
++                }
+                 return;
+             }
+ 
+@@ -2215,15 +2227,9 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+         }
+     }
+ 
+-    PositionImpl startReadOperationOnLedger(PositionImpl position, OpReadEntry opReadEntry) {
++    PositionImpl startReadOperationOnLedger(PositionImpl position) {
+         Long ledgerId = ledgers.ceilingKey(position.getLedgerId());
+-        if (null == ledgerId) {
+-            opReadEntry.readEntriesFailed(new ManagedLedgerException.NoMoreEntriesToReadException("The ceilingKey(K key"
+-                    + ") method is used to return the least key greater than or equal to the given key, "
+-                    + "or null if there is no such key"), null);
+-        }
+-
+-        if (ledgerId != position.getLedgerId()) {
++        if (ledgerId != null && ledgerId != position.getLedgerId()) {
+             // The ledger pointed by this position does not exist anymore. It was deleted because it was empty. We need
+             // to skip on the next available ledger
+             position = new PositionImpl(ledgerId, 0);
+@@ -2965,7 +2971,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                 .thenCompose(readHandle -> config.getLedgerOffloader().offload(readHandle, uuid, extraMetadata))
+                 .thenCompose((ignore) -> {
+                         return Retries.run(Backoff.exponentialJittered(TimeUnit.SECONDS.toMillis(1),
+-                                                                       TimeUnit.SECONDS.toHours(1)).limit(10),
++                                                                       TimeUnit.HOURS.toMillis(1)).limit(10),
+                                            FAIL_ON_CONFLICT,
+                                            () -> completeLedgerInfoForOffloaded(ledgerId, uuid),
+                                            scheduledExecutor, name)
+@@ -3174,7 +3180,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+         metadataMap.putAll(offloadDriverMetadata);
+         metadataMap.put("ManagedLedgerName", name);
+ 
+-        Retries.run(Backoff.exponentialJittered(TimeUnit.SECONDS.toMillis(1), TimeUnit.SECONDS.toHours(1)).limit(10),
++        Retries.run(Backoff.exponentialJittered(TimeUnit.SECONDS.toMillis(1), TimeUnit.HOURS.toMillis(1)).limit(10),
+                 Retries.NonFatalPredicate,
+                 () -> config.getLedgerOffloader().deleteOffloaded(ledgerId, uuid, metadataMap),
+                 scheduledExecutor, name).whenComplete((ignored, exception) -> {
+@@ -3521,7 +3527,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                 || currentLedgerSize >= (config.getMaxSizePerLedgerMb() * MegaByte));
+ 
+         long timeSinceLedgerCreationMs = clock.millis() - lastLedgerCreatedTimestamp;
+-        boolean maxLedgerTimeReached = timeSinceLedgerCreationMs >= config.getMaximumRolloverTimeMs();
++        boolean maxLedgerTimeReached = timeSinceLedgerCreationMs >= maximumRolloverTimeMs;
+ 
+         if (spaceQuotaReached || maxLedgerTimeReached) {
+             if (config.getMinimumRolloverTimeMs() > 0) {
+@@ -3610,8 +3616,11 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+ 
+     @Override
+     public void setConfig(ManagedLedgerConfig config) {
++        if (config.getMaximumRolloverTimeMs() != this.maximumRolloverTimeBaseMs) {
++            this.maximumRolloverTimeBaseMs = config.getMaximumRolloverTimeMs();
++            this.maximumRolloverTimeMs = getMaximumRolloverTimeMs(config);
++        }
+         this.config = config;
+-        this.maximumRolloverTimeMs = getMaximumRolloverTimeMs(config);
+         this.cursors.forEach(c -> c.setThrottleMarkDelete(config.getThrottleMarkDelete()));
+     }
+ 
+diff --git a/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadLastLedgerReloadTest.java b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadLastLedgerReloadTest.java
+new file mode 100644
+index 0000000..42ccd89
+--- /dev/null
++++ b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadLastLedgerReloadTest.java
+@@ -0,0 +1,130 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.bookkeeper.mledger.impl;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertFalse;
++import static org.testng.Assert.assertNotNull;
++import static org.testng.Assert.assertTrue;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.TimeUnit;
++import org.apache.bookkeeper.mledger.ManagedCursor;
++import org.apache.bookkeeper.mledger.ManagedLedgerConfig;
++import org.apache.bookkeeper.mledger.proto.MLDataFormats.ManagedLedgerInfo.LedgerInfo;
++import org.apache.bookkeeper.mledger.util.MockClock;
++import org.apache.bookkeeper.test.MockedBookKeeperTestCase;
++import org.awaitility.Awaitility;
++import org.testng.annotations.Test;
++
++public class OffloadLastLedgerReloadTest extends MockedBookKeeperTestCase {
++
++    private static ManagedLedgerConfig config(OffloadPrefixTest.MockLedgerOffloader offloader, MockClock clock,
++                                              long deletionLagMs) {
++        ManagedLedgerConfig config = new ManagedLedgerConfig();
++        config.setMaxEntriesPerLedger(10);
++        config.setMinimumRolloverTime(0, TimeUnit.SECONDS);
++        config.setRetentionTime(-1, TimeUnit.MINUTES);
++        config.setRetentionSizeInMB(-1);
++        offloader.getOffloadPolicies().setManagedLedgerOffloadThresholdInBytes(0L);
++        offloader.getOffloadPolicies().setManagedLedgerOffloadDeletionLagInMillis(deletionLagMs);
++        config.setLedgerOffloader(offloader);
++        config.setClock(clock);
++        return config;
++    }
++
++    private static long fillLastLedgerAndAwaitOffload(ManagedLedgerImpl ledger) throws Exception {
++        for (int i = 0; i < 10; i++) {
++            ledger.addEntry(("entry-" + i).getBytes());
++        }
++        assertEquals(ledger.getLedgersInfoAsList().size(), 1);
++        long lastLedgerId = ledger.getLedgersInfo().lastKey();
++        Awaitility.await().untilAsserted(() ->
++                assertTrue(ledger.getLedgersInfo().get(lastLedgerId).getOffloadContext().getComplete()));
++        assertEquals((long) ledger.getLedgersInfo().lastKey(), lastLedgerId);
++        return lastLedgerId;
++    }
++
++    @Test
++    public void testReloadKeepsOffloadedLastLedgerDeletedFromBookKeeper() throws Exception {
++        OffloadPrefixTest.MockLedgerOffloader offloader = new OffloadPrefixTest.MockLedgerOffloader();
++        MockClock clock = new MockClock();
++        ManagedLedgerConfig config = config(offloader, clock, TimeUnit.MINUTES.toMillis(1));
++
++        ManagedLedgerImpl ledger = (ManagedLedgerImpl) factory.open("my_test_ledger", config);
++        ManagedCursor cursor = ledger.openCursor("sub");
++        long lastLedgerId = fillLastLedgerAndAwaitOffload(ledger);
++
++        clock.advance(2, TimeUnit.MINUTES);
++        CompletableFuture<Void> promise = new CompletableFuture<>();
++        ledger.internalTrimConsumedLedgers(promise);
++        promise.get(10, TimeUnit.SECONDS);
++        Awaitility.await().untilAsserted(() -> {
++            assertFalse(bkc.getLedgers().contains(lastLedgerId));
++            assertTrue(ledger.getLedgersInfo().get(lastLedgerId).getOffloadContext().getBookkeeperDeleted());
++        });
++        assertEquals(ledger.getNumberOfEntries(), 10);
++        assertEquals(cursor.getNumberOfEntriesInBacklog(false), 10);
++        ledger.close();
++
++        ManagedLedgerFactoryImpl factory2 = new ManagedLedgerFactoryImpl(metadataStore, bkc);
++        try {
++            ManagedLedgerImpl reopened = (ManagedLedgerImpl) factory2.open("my_test_ledger",
++                    config(offloader, clock, TimeUnit.MINUTES.toMillis(1)));
++            ManagedCursor reopenedCursor = reopened.openCursor("sub");
++            LedgerInfo info = reopened.getLedgersInfo().get(lastLedgerId);
++            assertNotNull(info);
++            assertTrue(info.hasOffloadContext());
++            assertTrue(info.getOffloadContext().getComplete());
++            assertTrue(info.getOffloadContext().getBookkeeperDeleted());
++            assertEquals(info.getEntries(), 10);
++            assertEquals(reopened.getNumberOfEntries(), 10);
++            assertEquals(reopenedCursor.getNumberOfEntriesInBacklog(false), 10);
++        } finally {
++            factory2.shutdown();
++        }
++    }
++
++    @Test
++    public void testReloadKeepsOffloadContextOfLastLedger() throws Exception {
++        OffloadPrefixTest.MockLedgerOffloader offloader = new OffloadPrefixTest.MockLedgerOffloader();
++        MockClock clock = new MockClock();
++        ManagedLedgerConfig config = config(offloader, clock, TimeUnit.HOURS.toMillis(4));
++
++        ManagedLedgerImpl ledger = (ManagedLedgerImpl) factory.open("my_test_ledger", config);
++        ledger.openCursor("sub");
++        long lastLedgerId = fillLastLedgerAndAwaitOffload(ledger);
++        LedgerInfo before = ledger.getLedgersInfo().get(lastLedgerId);
++        assertTrue(bkc.getLedgers().contains(lastLedgerId));
++        ledger.close();
++
++        ManagedLedgerFactoryImpl factory2 = new ManagedLedgerFactoryImpl(metadataStore, bkc);
++        try {
++            ManagedLedgerImpl reopened = (ManagedLedgerImpl) factory2.open("my_test_ledger",
++                    config(offloader, clock, TimeUnit.HOURS.toMillis(4)));
++            LedgerInfo info = reopened.getLedgersInfo().get(lastLedgerId);
++            assertNotNull(info);
++            assertTrue(info.hasOffloadContext());
++            assertEquals(info.getOffloadContext(), before.getOffloadContext());
++            assertEquals(info.getEntries(), 10);
++            assertEquals(reopened.getNumberOfEntries(), 10);
++        } finally {
++            factory2.shutdown();
++        }
++    }
++}
+diff --git a/pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java b/pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java
+index 97025c4..aa7270d 100644
+--- a/pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java
++++ b/pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java
+@@ -243,7 +243,7 @@ public class CmdFunctions extends CmdBase {
+ 
+         @Parameter(names = {"-st", "--schema-type"}, description = "The builtin schema type or "
+                 + "custom schema class name to be used for messages output by the function")
+-        protected String schemaType = "";
++        protected String schemaType;
+ 
+         // for backwards compatibility purposes
+         @Parameter(names = "--customSerdeInputs",
+@@ -300,7 +300,7 @@ public class CmdFunctions extends CmdBase {
+         protected String batchBuilder;
+         @Parameter(names = "--forward-source-message-property", description = "Forwarding input message's properties "
+                 + "to output topic when processing (use false to disable it)", arity = 1)
+-        protected Boolean forwardSourceMessageProperty = true;
++        protected Boolean forwardSourceMessageProperty;
+         @Parameter(names = "--subs-name", description = "Pulsar source subscription name if user wants a specific "
+                 + "subscription-name for input-topic consumer")
+         protected String subsName;
+@@ -980,6 +980,10 @@ public class CmdFunctions extends CmdBase {
+             updateOptions.setUpdateAuthData(updateAuthData);
+             if (Utils.isFunctionPackageUrlSupported(functionConfig.getJar())) {
+                 getAdmin().functions().updateFunctionWithUrl(functionConfig, functionConfig.getJar(), updateOptions);
++            } else if (Utils.isFunctionPackageUrlSupported(functionConfig.getPy())) {
++                getAdmin().functions().updateFunctionWithUrl(functionConfig, functionConfig.getPy(), updateOptions);
++            } else if (Utils.isFunctionPackageUrlSupported(functionConfig.getGo())) {
++                getAdmin().functions().updateFunctionWithUrl(functionConfig, functionConfig.getGo(), updateOptions);
+             } else {
+                 getAdmin().functions().updateFunction(functionConfig, userCodeFile, updateOptions);
+             }

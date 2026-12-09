@@ -1,0 +1,80 @@
+# HV-57: keep input consumer properties when converting function details back
+diff --git a/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsConsumerPropertiesTest.java b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsConsumerPropertiesTest.java
+new file mode 100644
+index 0000000..ea9a6d7
+--- /dev/null
++++ b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsConsumerPropertiesTest.java
+@@ -0,0 +1,73 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.utils;
++
++import static org.testng.Assert.assertEquals;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.Map;
++import org.apache.pulsar.common.functions.ConsumerConfig;
++import org.apache.pulsar.common.functions.FunctionConfig;
++import org.apache.pulsar.functions.api.utils.IdentityFunction;
++import org.apache.pulsar.functions.proto.Function.FunctionDetails;
++import org.testng.annotations.Test;
++
++public class FunctionConfigUtilsConsumerPropertiesTest {
++
++    private static final Map<String, String> PROPS = Collections.singletonMap("k", "v");
++
++    private FunctionConfig createConfig() {
++        FunctionConfig functionConfig = new FunctionConfig();
++        functionConfig.setTenant("test-tenant");
++        functionConfig.setNamespace("test-namespace");
++        functionConfig.setName("test-function");
++        functionConfig.setParallelism(1);
++        functionConfig.setClassName(IdentityFunction.class.getName());
++        functionConfig.setRuntime(FunctionConfig.Runtime.JAVA);
++        Map<String, ConsumerConfig> inputSpecs = new HashMap<>();
++        ConsumerConfig consumerConfig = new ConsumerConfig();
++        consumerConfig.setConsumerProperties(new HashMap<>(PROPS));
++        inputSpecs.put("test-input", consumerConfig);
++        functionConfig.setInputSpecs(inputSpecs);
++        functionConfig.setOutput("test-output");
++        return functionConfig;
++    }
++
++    @Test
++    public void testConsumerPropertiesRoundTrip() {
++        FunctionDetails details = FunctionConfigUtils.convert(createConfig(), null);
++        FunctionConfig back = FunctionConfigUtils.convertFromDetails(details);
++        assertEquals(back.getInputSpecs().get("test-input").getConsumerProperties(), PROPS);
++    }
++
++    @Test
++    public void testConsumerPropertiesSurviveUpdate() {
++        FunctionDetails details = FunctionConfigUtils.convert(createConfig(), null);
++        FunctionConfig existing = FunctionConfigUtils.convertFromDetails(details);
++        FunctionConfig newConfig = new FunctionConfig();
++        newConfig.setTenant("test-tenant");
++        newConfig.setNamespace("test-namespace");
++        newConfig.setName("test-function");
++        newConfig.setParallelism(2);
++        FunctionConfig merged = FunctionConfigUtils.validateUpdate(existing, newConfig);
++        FunctionDetails updated = FunctionConfigUtils.convert(merged, null);
++        assertEquals(updated.getParallelism(), 2);
++        assertEquals(updated.getSource().getInputSpecsMap().get("test-input").getConsumerPropertiesMap(), PROPS);
++    }
++}

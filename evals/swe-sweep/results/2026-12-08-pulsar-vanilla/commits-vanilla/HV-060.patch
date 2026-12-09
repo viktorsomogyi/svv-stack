@@ -1,0 +1,61 @@
+# HV-60: Go function instance: count processed-successfully once per message
+# Shared with other commits (combined final diff): pulsar-function-go/pf/instance.go [HV-60,HV-71], pulsar-functions/instance/src/main/python/contextimpl.py [HV-60,HV-68,HV-70], pulsar-functions/instance/src/main/python/state_context.py [HV-60,HV-68,HV-70]
+diff --git a/pulsar-function-go/pf/instance.go b/pulsar-function-go/pf/instance.go
+index def254b..cbb84bd 100644
+--- a/pulsar-function-go/pf/instance.go
++++ b/pulsar-function-go/pf/instance.go
+@@ -52,7 +52,7 @@ func (gi *goInstance) getMetricsLabels() []string {
+ 		gi.context.GetFuncTenant(),
+ 		gi.context.GetTenantAndNamespace(),
+ 		gi.context.GetFuncName(),
+-		gi.context.GetFuncID(),
++		strconv.Itoa(gi.context.GetInstanceID()),
+ 		gi.context.GetClusterName(),
+ 		gi.context.GetTenantAndNamespaceAndName(),
+ 	}
+@@ -177,7 +177,6 @@ CLOSE:
+ 
+ 			gi.stats.processTimeEnd()
+ 			gi.processResult(msgInput, output)
+-			gi.stats.incrTotalProcessedSuccessfully()
+ 		case <-idleTimer.C:
+ 			close(channel)
+ 			break CLOSE
+diff --git a/pulsar-functions/instance/src/main/python/contextimpl.py b/pulsar-functions/instance/src/main/python/contextimpl.py
+index 2761862..336861c 100644
+--- a/pulsar-functions/instance/src/main/python/contextimpl.py
++++ b/pulsar-functions/instance/src/main/python/contextimpl.py
+@@ -234,7 +234,7 @@ class ContextImpl(pulsar.Context):
+     return self.state_context.get_amount(key)
+ 
+   def del_counter(self, key):
+-    return self.state_context.delete(key)
++    return self.state_context.delete_key(key)
+ 
+   def put_state(self, key, value):
+     return self.state_context.put(key, value)
+diff --git a/pulsar-functions/instance/src/main/python/state_context.py b/pulsar-functions/instance/src/main/python/state_context.py
+index 87dcb53..485c63b 100644
+--- a/pulsar-functions/instance/src/main/python/state_context.py
++++ b/pulsar-functions/instance/src/main/python/state_context.py
+@@ -84,6 +84,10 @@ class StateContext(object):
+     def get_amount(self, key):
+         pass
+ 
++    @abstractmethod
++    def delete_key(self, key):
++        pass
++
+ 
+ class NullStateContext(StateContext):
+     """A state context that does nothing"""
+@@ -100,6 +104,9 @@ class NullStateContext(StateContext):
+     def get_amount(self, key):
+         return None
+ 
++    def delete_key(self, key):
++        return
++
+ 
+ class BKManagedStateContext(StateContext):
+     """A state context that access bookkeeper managed state"""

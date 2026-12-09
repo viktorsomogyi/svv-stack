@@ -1,0 +1,114 @@
+# HV-74: stop getTenantAdmin after rejecting a non-super-user
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java [HV-52,HV-74]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
+index 5bd9dc8..acea82d 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
+@@ -95,6 +95,7 @@ public class TenantsBase extends PulsarWebResource {
+             validateSuperUserAccess();
+         } catch (Exception e) {
+             asyncResponse.resume(e);
++            return;
+         }
+ 
+         tenantResources().getTenantAsync(tenant).whenComplete((tenantInfo, e) -> {
+@@ -310,6 +311,7 @@ public class TenantsBase extends PulsarWebResource {
+         } catch (Exception e) {
+             log.error("[{}] Failed to force delete namespaces {}", clientAppId(), namespaces, e);
+             asyncResponse.resume(new RestException(e));
++            return;
+         }
+ 
+         FutureUtil.waitForAll(futures).handle((result, exception) -> {
+@@ -325,8 +327,6 @@ public class TenantsBase extends PulsarWebResource {
+ 
+             // delete tenant normally
+             internalDeleteTenant(asyncResponse, tenant);
+-
+-            asyncResponse.resume(Response.noContent().build());
+             return null;
+         });
+     }
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseGetTenantAdminTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseGetTenantAdminTest.java
+new file mode 100644
+index 0000000..04e2f21
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseGetTenantAdminTest.java
+@@ -0,0 +1,77 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin.impl;
++
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.mockingDetails;
++import static org.mockito.Mockito.never;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertTrue;
++import java.util.List;
++import java.util.Optional;
++import java.util.concurrent.CompletableFuture;
++import java.util.stream.Collectors;
++import javax.ws.rs.container.AsyncResponse;
++import javax.ws.rs.core.Response.Status;
++import org.apache.pulsar.broker.resources.TenantResources;
++import org.apache.pulsar.broker.web.RestException;
++import org.apache.pulsar.common.policies.data.TenantInfo;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class TenantsBaseGetTenantAdminTest {
++
++    @Test
++    public void testNonSuperUserIsRejectedOnce() {
++        TenantResources tr = mock(TenantResources.class);
++        when(tr.getTenantAsync(anyString()))
++                .thenReturn(CompletableFuture.completedFuture(Optional.of(TenantInfo.builder().build())));
++        TenantsBase tenants = new TenantsBase() {
++            @Override
++            protected TenantResources tenantResources() {
++                return tr;
++            }
++
++            @Override
++            public String clientAppId() {
++                return "test";
++            }
++
++            @Override
++            public void validateSuperUserAccess() {
++                throw new RestException(Status.FORBIDDEN, "not super user");
++            }
++        };
++
++        AsyncResponse asyncResponse = mock(AsyncResponse.class);
++        tenants.getTenantAdmin(asyncResponse, "t");
++
++        List<Object> resumed = mockingDetails(asyncResponse).getInvocations().stream()
++                .filter(i -> i.getMethod().getName().equals("resume"))
++                .map(i -> i.getArgument(0))
++                .collect(Collectors.toList());
++        assertEquals(resumed.size(), 1, "resumed with " + resumed);
++        assertTrue(resumed.get(0) instanceof RestException);
++        assertEquals(((RestException) resumed.get(0)).getResponse().getStatus(), 403);
++        verify(tr, never()).getTenantAsync(anyString());
++    }
++}

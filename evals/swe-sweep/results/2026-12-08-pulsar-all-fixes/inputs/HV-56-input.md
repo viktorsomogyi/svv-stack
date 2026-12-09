@@ -1,0 +1,5 @@
+# HV-56: apply the function batchBuilder setting to its producer
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit 53bcc88 (review only `git diff 53bcc88...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-56): FunctionConfigUtils.convert ignored the top-level FunctionConfig.batchBuilder (set by CLI --batch-builder), using only producerConfig.batchBuilder. Fix: mirror SourceConfigUtils — if set, merge into/create the sink ProducerSpec. convertFromDetails intentionally unchanged (round-trip tests compare producerConfig only). Scope: convert. New test class FunctionConfigUtilsBatchBuilderTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

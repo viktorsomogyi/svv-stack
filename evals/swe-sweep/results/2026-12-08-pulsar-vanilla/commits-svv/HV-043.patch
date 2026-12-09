@@ -1,0 +1,212 @@
+# HV-43: release the pending write op of rejected transactional publishes
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java [HV-43,HV-45,HV-62], pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java [HV-42,HV-43,HV-50]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java
+index f8591a8..169c78b 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java
+@@ -660,7 +660,7 @@ public class Producer {
+         }
+         if (this.isNonPersistentTopic) {
+             msgDrop.calculateRate();
+-            ((NonPersistentPublisherStatsImpl) stats).msgDropRate = msgDrop.getRate();
++            ((NonPersistentPublisherStatsImpl) stats).msgDropRate = msgDrop.getValueRate();
+         }
+     }
+ 
+@@ -729,10 +729,11 @@ public class Producer {
+ 
+     public void publishTxnMessage(TxnID txnID, long producerId, long sequenceId, long highSequenceId,
+                                   ByteBuf headersAndPayload, long batchSize, boolean isChunked, boolean isMarker) {
+-        checkAndStartPublish(producerId, sequenceId, headersAndPayload, batchSize);
+-        topic.publishTxnMessage(txnID, headersAndPayload,
+-                MessagePublishContext.get(this, sequenceId, highSequenceId, msgIn,
+-                        headersAndPayload.readableBytes(), batchSize, isChunked, System.nanoTime(), isMarker));
++        if (checkAndStartPublish(producerId, sequenceId, headersAndPayload, batchSize)) {
++            topic.publishTxnMessage(txnID, headersAndPayload,
++                    MessagePublishContext.get(this, sequenceId, highSequenceId, msgIn,
++                            headersAndPayload.readableBytes(), batchSize, isChunked, System.nanoTime(), isMarker));
++        }
+     }
+ 
+     public SchemaVersion getSchemaVersion() {
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+index 629158c..94e46be 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+@@ -769,6 +769,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                     : getNonDurableSubscription(subscriptionName, startMessageId, initialPosition,
+                     startMessageRollbackDurationSec, readCompacted, subscriptionProperties);
+ 
++            AtomicBoolean usageCountReleased = new AtomicBoolean(false);
+             CompletableFuture<Consumer> future = subscriptionFuture.thenCompose(subscription -> {
+                 Consumer consumer = new Consumer(subscription, subType, topic, consumerId, priorityLevel,
+                         consumerName, isDurable, cnx, cnx.getAuthRole(), metadata,
+@@ -787,15 +788,14 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                                 log.warn("[{}][{}] {}", topic, subscriptionName, e.getMessage());
+                             }
+ 
+-                            decrementUsageCount();
+                             return FutureUtil.failedFuture(e);
+                         }
++                        usageCountReleased.set(true);
+                         if (log.isDebugEnabled()) {
+                             log.debug("[{}] [{}] [{}] Subscribe failed -- count: {}", topic, subscriptionName,
+                                     consumer.consumerName(), currentUsageCount());
+                         }
+ 
+-                        decrementUsageCount();
+                         return FutureUtil.failedFuture(
+                                 new BrokerServiceException("Connection was closed while the opening the cursor "));
+                     } else {
+@@ -807,7 +807,9 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+             });
+ 
+             future.exceptionally(ex -> {
+-                decrementUsageCount();
++                if (!usageCountReleased.get()) {
++                    decrementUsageCount();
++                }
+ 
+                 if (ex.getCause() instanceof ConsumerBusyException) {
+                     log.warn("[{}][{}] Consumer {} {} already connected", topic, subscriptionName, consumerId,
+@@ -896,7 +898,6 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+             public void openCursorFailed(ManagedLedgerException exception, Object ctx) {
+                 log.warn("[{}] Failed to create subscription for {}: {}", topic, subscriptionName,
+                         exception.getMessage());
+-                decrementUsageCount();
+                 subscriptionFuture.completeExceptionally(new PersistenceException(exception));
+                 if (exception instanceof ManagedLedgerFencedException) {
+                     // If the managed ledger has been fenced, we cannot continue using it. We need to close and reopen
+@@ -1005,8 +1006,8 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+ 
+         if (brokerService.pulsar().getConfiguration().isTransactionCoordinatorEnabled()) {
+             getBrokerService().getManagedLedgerFactory().asyncDelete(TopicName.get(MLPendingAckStore
+-                            .getTransactionPendingAckStoreSuffix(topic,
+-                                    Codec.encode(subscriptionName))).getPersistenceNamingEncoding(),
++                            .getTransactionPendingAckStoreSuffix(topic, subscriptionName))
++                            .getPersistenceNamingEncoding(),
+                     new AsyncCallbacks.DeleteLedgerCallback() {
+                         @Override
+                         public void deleteLedgerComplete(Object ctx) {
+@@ -2988,6 +2989,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                             throwable = throwable.getCause();
+                             if (throwable instanceof NotAllowedException) {
+                               publishContext.completed((NotAllowedException) throwable, -1, -1);
++                              decrementPendingWriteOpsAndCheck();
+                               return null;
+                             } else if (!(throwable instanceof ManagedLedgerException)) {
+                                 throwable = new ManagedLedgerException(throwable);
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPendingWriteOpsTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPendingWriteOpsTest.java
+new file mode 100644
+index 0000000..a1a3c8f
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPendingWriteOpsTest.java
+@@ -0,0 +1,108 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service.persistent;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertTrue;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import java.lang.reflect.Field;
++import java.util.Collections;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.atomic.AtomicLong;
++import org.apache.bookkeeper.mledger.AsyncCallbacks;
++import org.apache.bookkeeper.mledger.ManagedLedger;
++import org.apache.bookkeeper.mledger.ManagedLedgerException;
++import org.apache.bookkeeper.mledger.impl.PositionImpl;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.broker.ServiceConfiguration;
++import org.apache.pulsar.broker.service.BacklogQuotaManager;
++import org.apache.pulsar.broker.service.BrokerService;
++import org.apache.pulsar.broker.service.BrokerServiceException.NotAllowedException;
++import org.apache.pulsar.broker.service.BrokerServiceException.PersistenceException;
++import org.apache.pulsar.broker.service.Topic;
++import org.apache.pulsar.broker.transaction.buffer.impl.TransactionBufferDisable;
++import org.apache.pulsar.client.api.transaction.TxnID;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class PersistentTopicTxnPendingWriteOpsTest {
++
++    private static class RecordingContext implements Topic.PublishContext {
++        private final CompletableFuture<Exception> result = new CompletableFuture<>();
++
++        @Override
++        public void completed(Exception e, long ledgerId, long entryId) {
++            result.complete(e);
++        }
++    }
++
++    private static long pendingWriteOps(PersistentTopic topic) throws Exception {
++        Field field = PersistentTopic.class.getDeclaredField("pendingWriteOps");
++        field.setAccessible(true);
++        return ((AtomicLong) field.get(topic)).get();
++    }
++
++    @Test
++    public void testRejectedTxnMessageDoesNotLeakPendingWriteOps() throws Exception {
++        ServiceConfiguration conf = new ServiceConfiguration();
++        conf.setTransactionCoordinatorEnabled(false);
++        PulsarService pulsar = mock(PulsarService.class);
++        when(pulsar.getConfiguration()).thenReturn(conf);
++        BrokerService brokerService = mock(BrokerService.class);
++        when(brokerService.pulsar()).thenReturn(pulsar);
++        when(brokerService.getPulsar()).thenReturn(pulsar);
++        when(brokerService.getBacklogQuotaManager()).thenReturn(mock(BacklogQuotaManager.class));
++
++        ManagedLedger ledger = mock(ManagedLedger.class);
++        when(ledger.getLastConfirmedEntry()).thenReturn(PositionImpl.get(1, 1));
++        when(ledger.getCursors()).thenReturn(Collections.emptyList());
++        doAnswer(invocation -> {
++            AsyncCallbacks.AddEntryCallback callback = invocation.getArgument(1);
++            callback.addFailed(new ManagedLedgerException("simulated write failure"), invocation.getArgument(2));
++            return null;
++        }).when(ledger).asyncAddEntry(any(ByteBuf.class), any(AsyncCallbacks.AddEntryCallback.class), any());
++
++        MessageDeduplication deduplication = mock(MessageDeduplication.class);
++        when(deduplication.isDuplicate(any(), any())).thenReturn(MessageDeduplication.MessageDupStatus.NotDup);
++
++        PersistentTopic topic = new PersistentTopic("persistent://prop/ns/txn-pending-write-ops",
++                brokerService, ledger, deduplication);
++        assertTrue(topic.getTransactionBuffer() instanceof TransactionBufferDisable);
++
++        RecordingContext txnContext = new RecordingContext();
++        topic.publishTxnMessage(new TxnID(0, 1), Unpooled.copiedBuffer(new byte[]{1}), txnContext);
++        assertTrue(txnContext.result.get() instanceof NotAllowedException);
++        assertEquals(pendingWriteOps(topic), 0);
++
++        RecordingContext failedContext = new RecordingContext();
++        topic.publishMessage(Unpooled.copiedBuffer(new byte[]{2}), failedContext);
++        assertTrue(failedContext.result.get() instanceof PersistenceException);
++
++        RecordingContext nextContext = new RecordingContext();
++        topic.publishMessage(Unpooled.copiedBuffer(new byte[]{3}), nextContext);
++        Exception nextResult = nextContext.result.get();
++        assertTrue(nextResult instanceof PersistenceException, String.valueOf(nextResult));
++        assertEquals(pendingWriteOps(topic), 0);
++    }
++}

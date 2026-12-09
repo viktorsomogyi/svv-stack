@@ -1,0 +1,410 @@
+# HV-78: don't fail an uninitialized read op when the read position is past the last ledger
+# Shared with other commits (combined final diff): managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java [HV-15,HV-22,HV-35,HV-78], managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java [HV-72,HV-73,HV-78]
+diff --git a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
+index 87f97ca..f66993b 100644
+--- a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
++++ b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
+@@ -223,6 +223,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+ 
+     private static final Random random = new Random(System.currentTimeMillis());
+     private long maximumRolloverTimeMs;
++    private long maximumRolloverTimeBaseMs;
+     protected final Supplier<Boolean> mlOwnershipChecker;
+ 
+     volatile PositionImpl lastConfirmedEntry;
+@@ -326,6 +327,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+         this.uninitializedCursors = Maps.newHashMap();
+         this.clock = config.getClock();
+ 
++        this.maximumRolloverTimeBaseMs = config.getMaximumRolloverTimeMs();
+         // Get the next rollover time. Add a random value upto 5% to avoid rollover multiple ledgers at the same time
+         this.maximumRolloverTimeMs = getMaximumRolloverTimeMs(config);
+         this.mlOwnershipChecker = mlOwnershipChecker;
+@@ -369,6 +371,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                 // Last ledger stat may be zeroed, we must update it
+                 if (!ledgers.isEmpty()) {
+                     final long id = ledgers.lastKey();
++                    final LedgerInfo lastLedgerInfo = ledgers.get(id);
+                     OpenCallback opencb = (rc, lh, ctx1) -> {
+                         executor.executeOrdered(name, safeRun(() -> {
+                             mbean.endDataLedgerOpenOp();
+@@ -376,7 +379,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                                 log.debug("[{}] Opened ledger {}: {}", name, id, BKException.getMessage(rc));
+                             }
+                             if (rc == BKException.Code.OK) {
+-                                LedgerInfo info = LedgerInfo.newBuilder().setLedgerId(id)
++                                LedgerInfo info = lastLedgerInfo.toBuilder()
+                                         .setEntries(lh.getLastAddConfirmed() + 1).setSize(lh.getLength())
+                                         .setTimestamp(clock.millis()).build();
+                                 ledgers.put(id, info);
+@@ -392,8 +395,13 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                                     initializeBookKeeper(callback);
+                                 }
+                             } else if (isNoSuchLedgerExistsException(rc)) {
+-                                log.warn("[{}] Ledger not found: {}", name, ledgers.lastKey());
+-                                ledgers.remove(ledgers.lastKey());
++                                if (lastLedgerInfo.hasOffloadContext()
++                                        && lastLedgerInfo.getOffloadContext().getComplete()) {
++                                    log.info("[{}] Ledger {} not found in bookkeeper but it is offloaded", name, id);
++                                } else {
++                                    log.warn("[{}] Ledger not found: {}", name, id);
++                                    ledgers.remove(id);
++                                }
+                                 initializeBookKeeper(callback);
+                             } else {
+                                 log.error("[{}] Failed to open ledger {}: {}", name, id, BKException.getMessage(rc));
+@@ -1768,10 +1776,14 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+         } else {
+             LedgerInfo ledgerInfo = ledgers.get(ledgerId);
+             if (ledgerInfo == null || ledgerInfo.getEntries() == 0) {
+-                // Cursor is pointing to a empty ledger, there's no need to try opening it. Skip this ledger and
+-                // move to the next one
+-                opReadEntry.updateReadPosition(new PositionImpl(opReadEntry.readPosition.getLedgerId() + 1, 0));
+-                opReadEntry.checkReadCompletion();
++                // Cursor is pointing to an empty or missing ledger, there's no need to try opening it. Skip it and
++                // move to the next one, or complete the read with what was read so far if there is no later ledger
++                if (ledgers.higherKey(ledgerId) == null) {
++                    opReadEntry.completeRead();
++                } else {
++                    opReadEntry.updateReadPosition(new PositionImpl(ledgerId + 1, 0));
++                    opReadEntry.checkReadCompletion();
++                }
+                 return;
+             }
+ 
+@@ -2215,15 +2227,9 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+         }
+     }
+ 
+-    PositionImpl startReadOperationOnLedger(PositionImpl position, OpReadEntry opReadEntry) {
++    PositionImpl startReadOperationOnLedger(PositionImpl position) {
+         Long ledgerId = ledgers.ceilingKey(position.getLedgerId());
+-        if (null == ledgerId) {
+-            opReadEntry.readEntriesFailed(new ManagedLedgerException.NoMoreEntriesToReadException("The ceilingKey(K key"
+-                    + ") method is used to return the least key greater than or equal to the given key, "
+-                    + "or null if there is no such key"), null);
+-        }
+-
+-        if (ledgerId != position.getLedgerId()) {
++        if (ledgerId != null && ledgerId != position.getLedgerId()) {
+             // The ledger pointed by this position does not exist anymore. It was deleted because it was empty. We need
+             // to skip on the next available ledger
+             position = new PositionImpl(ledgerId, 0);
+@@ -2965,7 +2971,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                 .thenCompose(readHandle -> config.getLedgerOffloader().offload(readHandle, uuid, extraMetadata))
+                 .thenCompose((ignore) -> {
+                         return Retries.run(Backoff.exponentialJittered(TimeUnit.SECONDS.toMillis(1),
+-                                                                       TimeUnit.SECONDS.toHours(1)).limit(10),
++                                                                       TimeUnit.HOURS.toMillis(1)).limit(10),
+                                            FAIL_ON_CONFLICT,
+                                            () -> completeLedgerInfoForOffloaded(ledgerId, uuid),
+                                            scheduledExecutor, name)
+@@ -3174,7 +3180,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+         metadataMap.putAll(offloadDriverMetadata);
+         metadataMap.put("ManagedLedgerName", name);
+ 
+-        Retries.run(Backoff.exponentialJittered(TimeUnit.SECONDS.toMillis(1), TimeUnit.SECONDS.toHours(1)).limit(10),
++        Retries.run(Backoff.exponentialJittered(TimeUnit.SECONDS.toMillis(1), TimeUnit.HOURS.toMillis(1)).limit(10),
+                 Retries.NonFatalPredicate,
+                 () -> config.getLedgerOffloader().deleteOffloaded(ledgerId, uuid, metadataMap),
+                 scheduledExecutor, name).whenComplete((ignored, exception) -> {
+@@ -3521,7 +3527,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                 || currentLedgerSize >= (config.getMaxSizePerLedgerMb() * MegaByte));
+ 
+         long timeSinceLedgerCreationMs = clock.millis() - lastLedgerCreatedTimestamp;
+-        boolean maxLedgerTimeReached = timeSinceLedgerCreationMs >= config.getMaximumRolloverTimeMs();
++        boolean maxLedgerTimeReached = timeSinceLedgerCreationMs >= maximumRolloverTimeMs;
+ 
+         if (spaceQuotaReached || maxLedgerTimeReached) {
+             if (config.getMinimumRolloverTimeMs() > 0) {
+@@ -3610,8 +3616,11 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+ 
+     @Override
+     public void setConfig(ManagedLedgerConfig config) {
++        if (config.getMaximumRolloverTimeMs() != this.maximumRolloverTimeBaseMs) {
++            this.maximumRolloverTimeBaseMs = config.getMaximumRolloverTimeMs();
++            this.maximumRolloverTimeMs = getMaximumRolloverTimeMs(config);
++        }
+         this.config = config;
+-        this.maximumRolloverTimeMs = getMaximumRolloverTimeMs(config);
+         this.cursors.forEach(c -> c.setThrottleMarkDelete(config.getThrottleMarkDelete()));
+     }
+ 
+diff --git a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java
+index 006acca..daba200 100644
+--- a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java
++++ b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java
+@@ -48,7 +48,7 @@ class OpReadEntry implements ReadEntriesCallback {
+     public static OpReadEntry create(ManagedCursorImpl cursor, PositionImpl readPositionRef, int count,
+             ReadEntriesCallback callback, Object ctx, PositionImpl maxPosition) {
+         OpReadEntry op = RECYCLER.get();
+-        op.readPosition = cursor.ledger.startReadOperationOnLedger(readPositionRef, op);
++        op.readPosition = cursor.ledger.startReadOperationOnLedger(readPositionRef);
+         op.cursor = cursor;
+         op.count = count;
+         op.callback = callback;
+@@ -89,9 +89,8 @@ class OpReadEntry implements ReadEntriesCallback {
+ 
+     @Override
+     public void readEntriesFailed(ManagedLedgerException exception, Object ctx) {
+-        cursor.readOperationCompleted();
+-
+         if (!entries.isEmpty()) {
++            cursor.readOperationCompleted();
+             // There were already some entries that were read before, we can return them
+             cursor.ledger.getExecutor().execute(safeRun(() -> {
+                 callback.readEntriesComplete(entries, ctx);
+@@ -104,6 +103,7 @@ class OpReadEntry implements ReadEntriesCallback {
+             final Position nexReadPosition = cursor.getNextLedgerPosition(readPosition.getLedgerId());
+             // fail callback if it couldn't find next valid ledger
+             if (nexReadPosition == null) {
++                cursor.readOperationCompleted();
+                 callback.readEntriesFailed(exception, ctx);
+                 cursor.ledger.mbean.recordReadEntriesError();
+                 recycle();
+@@ -112,6 +112,7 @@ class OpReadEntry implements ReadEntriesCallback {
+             updateReadPosition(nexReadPosition);
+             checkReadCompletion();
+         } else {
++            cursor.readOperationCompleted();
+             if (!(exception instanceof TooManyRequestsException)) {
+                 log.warn("[{}][{}] read failed from ledger at position:{}", cursor.ledger.getName(),
+                         cursor.getName(), readPosition, exception);
+@@ -140,20 +141,24 @@ class OpReadEntry implements ReadEntriesCallback {
+ 
+             // We still have more entries to read from the next ledger, schedule a new async operation
+             cursor.ledger.getExecutor().execute(safeRun(() -> {
+-                readPosition = cursor.ledger.startReadOperationOnLedger(nextReadPosition, OpReadEntry.this);
++                readPosition = cursor.ledger.startReadOperationOnLedger(nextReadPosition);
+                 cursor.ledger.asyncReadEntries(OpReadEntry.this);
+             }));
+         } else {
+-            // The reading was already completed, release resources and trigger callback
+-            try {
+-                cursor.readOperationCompleted();
++            completeRead();
++        }
++    }
+ 
+-            } finally {
+-                cursor.ledger.getExecutor().executeOrdered(cursor.ledger.getName(), safeRun(() -> {
+-                    callback.readEntriesComplete(entries, ctx);
+-                    recycle();
+-                }));
+-            }
++    void completeRead() {
++        // The reading was already completed, release resources and trigger callback
++        try {
++            cursor.readOperationCompleted();
++
++        } finally {
++            cursor.ledger.getExecutor().executeOrdered(cursor.ledger.getName(), safeRun(() -> {
++                callback.readEntriesComplete(entries, ctx);
++                recycle();
++            }));
+         }
+     }
+ 
+diff --git a/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorReadPastLastLedgerTest.java b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorReadPastLastLedgerTest.java
+new file mode 100644
+index 0000000..31920dc
+--- /dev/null
++++ b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorReadPastLastLedgerTest.java
+@@ -0,0 +1,197 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.bookkeeper.mledger.impl;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertFalse;
++import static org.testng.Assert.assertTrue;
++import java.lang.reflect.Field;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
++import org.apache.bookkeeper.mledger.AsyncCallbacks.ReadEntriesCallback;
++import org.apache.bookkeeper.mledger.Entry;
++import org.apache.bookkeeper.mledger.ManagedLedgerConfig;
++import org.apache.bookkeeper.mledger.ManagedLedgerException;
++import org.apache.bookkeeper.test.MockedBookKeeperTestCase;
++import org.awaitility.Awaitility;
++import org.testng.annotations.Test;
++
++public class ManagedCursorReadPastLastLedgerTest extends MockedBookKeeperTestCase {
++
++    private ManagedCursorImpl openCursorSeekedPastLastLedger(String name) throws Exception {
++        ManagedLedgerImpl ledger = (ManagedLedgerImpl) factory.open(name, new ManagedLedgerConfig());
++        ManagedCursorImpl cursor = (ManagedCursorImpl) ledger.openCursor("c1");
++        ledger.addEntry("entry-0".getBytes());
++        long lastLedgerId = ledger.getLedgersInfo().lastKey();
++        cursor.seek(new PositionImpl(lastLedgerId + 1, 0), true);
++        return cursor;
++    }
++
++    private static ReadEntriesCallback futureCallback(CompletableFuture<List<Entry>> future) {
++        return new ReadEntriesCallback() {
++            @Override
++            public void readEntriesComplete(List<Entry> entries, Object ctx) {
++                future.complete(entries);
++            }
++
++            @Override
++            public void readEntriesFailed(ManagedLedgerException exception, Object ctx) {
++                future.completeExceptionally(exception);
++            }
++        };
++    }
++
++    @Test(timeOut = 30000)
++    public void testAsyncReadEntriesPastLastLedgerCompletesWithNoEntries() throws Exception {
++        ManagedCursorImpl cursor = openCursorSeekedPastLastLedger("read_past_last_ledger");
++
++        PositionImpl readPositionBefore = (PositionImpl) cursor.getReadPosition();
++        CompletableFuture<List<Entry>> future = new CompletableFuture<>();
++        cursor.asyncReadEntries(1, futureCallback(future), null, PositionImpl.LATEST);
++
++        List<Entry> entries = future.get(10, TimeUnit.SECONDS);
++        assertTrue(entries.isEmpty());
++        Awaitility.await().untilAsserted(() -> assertEquals(cursor.getPendingReadOpsCount(), 0));
++        assertEquals(cursor.getReadPosition(), readPositionBefore,
++                "an empty read past the last ledger must not move the read position");
++    }
++
++    @Test(timeOut = 30000)
++    public void testEmptyReadsPastLastLedgerDoNotSkipEntriesOfLaterLedgers() throws Exception {
++        ManagedLedgerConfig config = new ManagedLedgerConfig().setMaxEntriesPerLedger(1);
++        ManagedLedgerImpl ledger = (ManagedLedgerImpl) factory.open("empty_reads_past_last_ledger", config);
++        ManagedCursorImpl cursor = (ManagedCursorImpl) ledger.openCursor("c1");
++        ledger.addEntry("entry-0".getBytes());
++        PositionImpl seekPosition = new PositionImpl(ledger.getLedgersInfo().lastKey() + 1, 0);
++        cursor.seek(seekPosition, true);
++
++        for (int i = 0; i < 3; i++) {
++            CompletableFuture<List<Entry>> future = new CompletableFuture<>();
++            cursor.asyncReadEntries(1, futureCallback(future), null, PositionImpl.LATEST);
++            assertTrue(future.get(10, TimeUnit.SECONDS).isEmpty());
++        }
++
++        List<String> published = new ArrayList<>();
++        for (int i = 1; i <= 3; i++) {
++            String data = "entry-" + i;
++            PositionImpl position = (PositionImpl) ledger.addEntry(data.getBytes());
++            assertTrue(position.compareTo(seekPosition) > 0,
++                    "with one entry per ledger, " + data + " must be written to a ledger after " + seekPosition
++                            + " but was written at " + position);
++            published.add(data);
++        }
++
++        List<String> read = new ArrayList<>();
++        while (cursor.hasMoreEntries()) {
++            for (Entry entry : cursor.readEntries(10)) {
++                read.add(new String(entry.getData()));
++                entry.release();
++            }
++        }
++        assertEquals(read, published, "every entry written after the seek position must be delivered");
++        assertEquals(cursor.getPendingReadOpsCount(), 0);
++    }
++
++    @Test(timeOut = 30000)
++    public void testWaitingReadPastLastLedgerWokenByPublishDoesNotDrift() throws Exception {
++        ManagedLedgerConfig config = new ManagedLedgerConfig().setMaxEntriesPerLedger(2);
++        ManagedLedgerImpl ledger = (ManagedLedgerImpl) factory.open("waiting_read_past_last_ledger", config);
++        ManagedCursorImpl cursor = (ManagedCursorImpl) ledger.openCursor("c1");
++        ledger.addEntry("entry-0".getBytes());
++        PositionImpl seekPosition = new PositionImpl(ledger.getLedgersInfo().lastKey() + 1, 0);
++        cursor.seek(seekPosition, true);
++
++        CompletableFuture<List<Entry>> woken = new CompletableFuture<>();
++        cursor.asyncReadEntriesOrWait(1, futureCallback(woken), null, PositionImpl.LATEST);
++        Awaitility.await().until(() -> ledger.waitingCursors.contains(cursor));
++        PositionImpl beforeSeek = (PositionImpl) ledger.addEntry("entry-1".getBytes());
++        assertTrue(beforeSeek.compareTo(seekPosition) < 0,
++                "entry-1 must still go to the ledger before the seek position, but was written at " + beforeSeek);
++
++        assertTrue(woken.get(10, TimeUnit.SECONDS).isEmpty(),
++                "entry-1 is before the seek position, so the woken read must complete without entries");
++        Awaitility.await().untilAsserted(() -> assertEquals(cursor.getPendingReadOpsCount(), 0));
++        assertFalse(cursor.hasPendingReadRequest());
++        assertEquals(cursor.getReadPosition(), seekPosition,
++                "a woken read with nothing to deliver must not move the read position");
++
++        CompletableFuture<List<Entry>> next = new CompletableFuture<>();
++        cursor.asyncReadEntriesOrWait(1, futureCallback(next), null, PositionImpl.LATEST);
++        Awaitility.await().until(() -> ledger.waitingCursors.contains(cursor));
++        PositionImpl afterSeek = (PositionImpl) ledger.addEntry("entry-2".getBytes());
++        assertTrue(afterSeek.compareTo(seekPosition) > 0,
++                "entry-2 must roll over to a ledger after the seek position, but was written at " + afterSeek);
++
++        List<Entry> entries = next.get(10, TimeUnit.SECONDS);
++        assertEquals(entries.size(), 1);
++        assertEquals(entries.get(0).getPosition(), afterSeek);
++        assertEquals(new String(entries.get(0).getData()), "entry-2");
++        entries.forEach(Entry::release);
++        Awaitility.await().untilAsserted(() -> assertEquals(cursor.getPendingReadOpsCount(), 0));
++        assertEquals(cursor.getReadPosition(), afterSeek.getNext());
++    }
++
++    @Test(timeOut = 30000)
++    public void testAsyncReadEntriesOrWaitPastLastLedgerWaitsAndCanBeCancelled() throws Exception {
++        ManagedCursorImpl cursor = openCursorSeekedPastLastLedger("read_or_wait_past_last_ledger");
++
++        CompletableFuture<List<Entry>> future = new CompletableFuture<>();
++        cursor.asyncReadEntriesOrWait(1, futureCallback(future), null, PositionImpl.LATEST);
++
++        assertTrue(cursor.hasPendingReadRequest());
++        assertEquals(cursor.getPendingReadOpsCount(), 0);
++        assertTrue(cursor.cancelPendingReadRequest());
++        assertFalse(future.isDone());
++    }
++
++    @Test(timeOut = 30000)
++    @SuppressWarnings("unchecked")
++    public void testReadPastLastLedgerCompletesWhenCursorWasRewound() throws Exception {
++        ManagedLedgerImpl ledger = (ManagedLedgerImpl) factory.open("read_past_last_ledger_rewound",
++                new ManagedLedgerConfig());
++        ManagedCursorImpl cursor = (ManagedCursorImpl) ledger.openCursor("c1");
++        PositionImpl firstEntry = (PositionImpl) ledger.addEntry("entry-0".getBytes());
++        long lastLedgerId = ledger.getLedgersInfo().lastKey();
++        PositionImpl pastLastLedger = new PositionImpl(lastLedgerId + 1, 0);
++
++        // Mirror ManagedCursorImpl.asyncReadEntries, which increments pendingReadOps before creating the op
++        Field updaterField = ManagedCursorImpl.class.getDeclaredField("PENDING_READ_OPS_UPDATER");
++        updaterField.setAccessible(true);
++        ((AtomicIntegerFieldUpdater<ManagedCursorImpl>) updaterField.get(null)).incrementAndGet(cursor);
++        CompletableFuture<List<Entry>> future = new CompletableFuture<>();
++        OpReadEntry op = OpReadEntry.create(cursor, pastLastLedger, 1, futureCallback(future), null,
++                PositionImpl.LATEST);
++        assertEquals(op.readPosition, pastLastLedger);
++
++        // Another thread rewinds the cursor, so it has more entries while the op still points past the last ledger
++        cursor.seek(firstEntry, true);
++        assertTrue(cursor.hasMoreEntries());
++
++        ledger.asyncReadEntries(op);
++
++        assertTrue(future.get(10, TimeUnit.SECONDS).isEmpty(),
++                "a read past the last ledger must complete with no entries instead of retrying");
++        Awaitility.await().untilAsserted(() -> assertEquals(cursor.getPendingReadOpsCount(), 0));
++        assertEquals(cursor.getReadPosition(), firstEntry,
++                "completing the read must leave the rewound read position unchanged");
++    }
++}

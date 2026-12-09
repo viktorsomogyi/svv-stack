@@ -1,0 +1,89 @@
+# HV-16: add moved bundle load to least loaded broker in DeviationShedder
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedderTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedderTest.java
+new file mode 100644
+index 0000000..e47ae22
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedderTest.java
+@@ -0,0 +1,82 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.loadbalance.impl;
++
++import static org.testng.Assert.assertEquals;
++import com.google.common.collect.ArrayListMultimap;
++import com.google.common.collect.Multimap;
++import com.google.common.collect.Sets;
++import java.util.HashMap;
++import java.util.Map;
++import org.apache.pulsar.broker.BrokerData;
++import org.apache.pulsar.broker.ServiceConfiguration;
++import org.apache.pulsar.broker.loadbalance.LoadData;
++import org.apache.pulsar.policies.data.loadbalancer.LocalBrokerData;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class DeviationShedderTest {
++
++    private static final Map<String, Double> BUNDLE_LOADS = new HashMap<>();
++
++    static {
++        BUNDLE_LOADS.put("a-4", 4.0);
++        BUNDLE_LOADS.put("a-3a", 3.0);
++        BUNDLE_LOADS.put("a-3b", 3.0);
++        BUNDLE_LOADS.put("c-5", 5.0);
++    }
++
++    private static class TestDeviationShedder extends DeviationShedder {
++        @Override
++        protected double bundleValue(String bundle, BrokerData brokerData, ServiceConfiguration conf) {
++            return BUNDLE_LOADS.get(bundle);
++        }
++
++        @Override
++        protected double brokerValue(BrokerData brokerData, ServiceConfiguration conf) {
++            return brokerData.getLocalData().getMsgThroughputIn();
++        }
++
++        @Override
++        protected double getDeviationThreshold(ServiceConfiguration conf) {
++            return 1.0;
++        }
++    }
++
++    private static BrokerData broker(double load, String... bundles) {
++        LocalBrokerData localData = new LocalBrokerData();
++        localData.setMsgThroughputIn(load);
++        localData.setBundles(Sets.newHashSet(bundles));
++        return new BrokerData(localData);
++    }
++
++    @Test
++    public void testMovedBundleLoadIsAddedToLeastLoadedBroker() {
++        LoadData loadData = new LoadData();
++        loadData.getBrokerData().put("broker-a", broker(10, "a-4", "a-3a", "a-3b"));
++        loadData.getBrokerData().put("broker-b", broker(0));
++        loadData.getBrokerData().put("broker-c", broker(5, "c-5"));
++
++        Multimap<String, String> expected = ArrayListMultimap.create();
++        expected.put("a-4", "broker-a");
++
++        assertEquals(new TestDeviationShedder().findBundlesForUnloading(loadData, new ServiceConfiguration()),
++                expected);
++    }
++}

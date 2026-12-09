@@ -1,0 +1,232 @@
+# HV-42: call the backlog-quota-check endpoint from the admin client
+# Shared with other commits (combined final diff): managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java [HV-42,HV-44], pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java [HV-42,HV-43,HV-50], pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java [HV-42,HV-46]
+diff --git a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java
+index 65d2541..1dd7f0c 100644
+--- a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java
++++ b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java
+@@ -128,7 +128,13 @@ public class ManagedCursorContainer implements Iterable<ManagedCursor> {
+                 swap(item, lastItem);
+                 heap.remove(item.idx);
+                 // Update the heap
+-                siftDown(lastItem);
++                if (lastItem != item) {
++                    if (lastItem.idx > 0 && getParent(lastItem).position.compareTo(lastItem.position) > 0) {
++                        siftUp(lastItem);
++                    } else {
++                        siftDown(lastItem);
++                    }
++                }
+             }
+         } finally {
+             rwLock.unlockWrite(stamp);
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+index 629158c..94e46be 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+@@ -769,6 +769,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                     : getNonDurableSubscription(subscriptionName, startMessageId, initialPosition,
+                     startMessageRollbackDurationSec, readCompacted, subscriptionProperties);
+ 
++            AtomicBoolean usageCountReleased = new AtomicBoolean(false);
+             CompletableFuture<Consumer> future = subscriptionFuture.thenCompose(subscription -> {
+                 Consumer consumer = new Consumer(subscription, subType, topic, consumerId, priorityLevel,
+                         consumerName, isDurable, cnx, cnx.getAuthRole(), metadata,
+@@ -787,15 +788,14 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                                 log.warn("[{}][{}] {}", topic, subscriptionName, e.getMessage());
+                             }
+ 
+-                            decrementUsageCount();
+                             return FutureUtil.failedFuture(e);
+                         }
++                        usageCountReleased.set(true);
+                         if (log.isDebugEnabled()) {
+                             log.debug("[{}] [{}] [{}] Subscribe failed -- count: {}", topic, subscriptionName,
+                                     consumer.consumerName(), currentUsageCount());
+                         }
+ 
+-                        decrementUsageCount();
+                         return FutureUtil.failedFuture(
+                                 new BrokerServiceException("Connection was closed while the opening the cursor "));
+                     } else {
+@@ -807,7 +807,9 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+             });
+ 
+             future.exceptionally(ex -> {
+-                decrementUsageCount();
++                if (!usageCountReleased.get()) {
++                    decrementUsageCount();
++                }
+ 
+                 if (ex.getCause() instanceof ConsumerBusyException) {
+                     log.warn("[{}][{}] Consumer {} {} already connected", topic, subscriptionName, consumerId,
+@@ -896,7 +898,6 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+             public void openCursorFailed(ManagedLedgerException exception, Object ctx) {
+                 log.warn("[{}] Failed to create subscription for {}: {}", topic, subscriptionName,
+                         exception.getMessage());
+-                decrementUsageCount();
+                 subscriptionFuture.completeExceptionally(new PersistenceException(exception));
+                 if (exception instanceof ManagedLedgerFencedException) {
+                     // If the managed ledger has been fenced, we cannot continue using it. We need to close and reopen
+@@ -1005,8 +1006,8 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+ 
+         if (brokerService.pulsar().getConfiguration().isTransactionCoordinatorEnabled()) {
+             getBrokerService().getManagedLedgerFactory().asyncDelete(TopicName.get(MLPendingAckStore
+-                            .getTransactionPendingAckStoreSuffix(topic,
+-                                    Codec.encode(subscriptionName))).getPersistenceNamingEncoding(),
++                            .getTransactionPendingAckStoreSuffix(topic, subscriptionName))
++                            .getPersistenceNamingEncoding(),
+                     new AsyncCallbacks.DeleteLedgerCallback() {
+                         @Override
+                         public void deleteLedgerComplete(Object ctx) {
+@@ -2988,6 +2989,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                             throwable = throwable.getCause();
+                             if (throwable instanceof NotAllowedException) {
+                               publishContext.completed((NotAllowedException) throwable, -1, -1);
++                              decrementPendingWriteOpsAndCheck();
+                               return null;
+                             } else if (!(throwable instanceof ManagedLedgerException)) {
+                                 throwable = new ManagedLedgerException(throwable);
+diff --git a/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java b/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java
+index 26cb68e..097835b 100644
+--- a/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java
++++ b/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java
+@@ -242,7 +242,7 @@ public class BrokersImpl extends BaseResource implements Brokers {
+ 
+     @Override
+     public CompletableFuture<Void> backlogQuotaCheckAsync() {
+-        WebTarget path = adminBrokers.path("backlogQuotaCheck");
++        WebTarget path = adminBrokers.path("backlog-quota-check");
+         final CompletableFuture<Void> future = new CompletableFuture<>();
+         asyncGetRequest(path, new InvocationCallback<Void>() {
+             @Override
+@@ -252,7 +252,7 @@ public class BrokersImpl extends BaseResource implements Brokers {
+ 
+             @Override
+             public void failed(Throwable throwable) {
+-                future.completeExceptionally(throwable);
++                future.completeExceptionally(getApiException(throwable.getCause()));
+             }
+         });
+         return future;
+diff --git a/pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/BrokersImplBacklogQuotaCheckTest.java b/pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/BrokersImplBacklogQuotaCheckTest.java
+new file mode 100644
+index 0000000..fa540d8
+--- /dev/null
++++ b/pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/BrokersImplBacklogQuotaCheckTest.java
+@@ -0,0 +1,72 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.admin.internal;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.expectThrows;
++import com.sun.net.httpserver.HttpServer;
++import java.net.InetSocketAddress;
++import java.util.concurrent.atomic.AtomicReference;
++import org.apache.pulsar.client.admin.PulsarAdmin;
++import org.apache.pulsar.client.admin.PulsarAdminException;
++import org.testng.annotations.Test;
++
++public class BrokersImplBacklogQuotaCheckTest {
++
++    private HttpServer startServer(int status, AtomicReference<String> recordedPath) throws Exception {
++        HttpServer server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
++        server.createContext("/", exchange -> {
++            recordedPath.set(exchange.getRequestURI().getPath());
++            exchange.sendResponseHeaders(status, -1);
++            exchange.close();
++        });
++        server.start();
++        return server;
++    }
++
++    private PulsarAdmin buildAdmin(HttpServer server) throws Exception {
++        return PulsarAdmin.builder()
++                .serviceHttpUrl("http://localhost:" + server.getAddress().getPort())
++                .build();
++    }
++
++    @Test
++    public void testBacklogQuotaCheckUsesServerPath() throws Exception {
++        AtomicReference<String> recordedPath = new AtomicReference<>();
++        HttpServer server = startServer(204, recordedPath);
++        try (PulsarAdmin admin = buildAdmin(server)) {
++            admin.brokers().backlogQuotaCheck();
++            assertEquals(recordedPath.get(), "/admin/v2/brokers/backlog-quota-check");
++        } finally {
++            server.stop(0);
++        }
++    }
++
++    @Test
++    public void testBacklogQuotaCheckFailureIsPulsarAdminException() throws Exception {
++        AtomicReference<String> recordedPath = new AtomicReference<>();
++        HttpServer server = startServer(404, recordedPath);
++        try (PulsarAdmin admin = buildAdmin(server)) {
++            expectThrows(PulsarAdminException.NotFoundException.class,
++                    () -> admin.brokers().backlogQuotaCheck());
++        } finally {
++            server.stop(0);
++        }
++    }
++}
+diff --git a/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java b/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java
+index 8d7817e..1898dc6 100644
+--- a/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java
++++ b/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java
+@@ -177,21 +177,25 @@ public class BasicKubernetesManifestCustomizer implements KubernetesManifestCust
+ 
+     public static RuntimeOpts mergeRuntimeOpts(RuntimeOpts oriOpts, RuntimeOpts newOpts) {
+         RuntimeOpts mergedOpts = oriOpts.toBuilder().build();
+-        if (mergedOpts.getExtraLabels() == null) {
+-            mergedOpts.setExtraLabels(new HashMap<>());
+-        }
+-        if (mergedOpts.getExtraAnnotations() == null) {
+-            mergedOpts.setExtraAnnotations(new HashMap<>());
+-        }
+-        if (mergedOpts.getNodeSelectorLabels() == null) {
+-            mergedOpts.setNodeSelectorLabels(new HashMap<>());
+-        }
+-        if (mergedOpts.getTolerations() == null) {
+-            mergedOpts.setTolerations(new ArrayList<>());
+-        }
+-        if (mergedOpts.getResourceRequirements() == null) {
+-            mergedOpts.setResourceRequirements(new V1ResourceRequirements());
++        mergedOpts.setExtraLabels(oriOpts.getExtraLabels() == null
++                ? new HashMap<>() : new HashMap<>(oriOpts.getExtraLabels()));
++        mergedOpts.setExtraAnnotations(oriOpts.getExtraAnnotations() == null
++                ? new HashMap<>() : new HashMap<>(oriOpts.getExtraAnnotations()));
++        mergedOpts.setNodeSelectorLabels(oriOpts.getNodeSelectorLabels() == null
++                ? new HashMap<>() : new HashMap<>(oriOpts.getNodeSelectorLabels()));
++        mergedOpts.setTolerations(oriOpts.getTolerations() == null
++                ? new ArrayList<>() : new ArrayList<>(oriOpts.getTolerations()));
++        V1ResourceRequirements resourceRequirements = new V1ResourceRequirements();
++        V1ResourceRequirements oriResourceRequirements = oriOpts.getResourceRequirements();
++        if (oriResourceRequirements != null) {
++            if (oriResourceRequirements.getLimits() != null) {
++                resourceRequirements.setLimits(new HashMap<>(oriResourceRequirements.getLimits()));
++            }
++            if (oriResourceRequirements.getRequests() != null) {
++                resourceRequirements.setRequests(new HashMap<>(oriResourceRequirements.getRequests()));
++            }
+         }
++        mergedOpts.setResourceRequirements(resourceRequirements);
+ 
+         if (!StringUtils.isEmpty(newOpts.getJobName())) {
+             mergedOpts.setJobName(newOpts.getJobName());

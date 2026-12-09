@@ -1,0 +1,197 @@
+# HV-41: report sink and source exception counts in the instance status
+diff --git a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/JavaInstanceRunnable.java b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/JavaInstanceRunnable.java
+index 462fdd1..0147c50 100644
+--- a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/JavaInstanceRunnable.java
++++ b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/JavaInstanceRunnable.java
+@@ -583,9 +583,11 @@ public class JavaInstanceRunnable implements AutoCloseable, Runnable {
+                 stats.getLatestSystemExceptions().forEach(ex -> {
+                     functionStatusBuilder.addLatestSystemExceptions(ex);
+                 });
++                functionStatusBuilder.setNumSourceExceptions((long) stats.getTotalSourceExceptions());
+                 stats.getLatestSourceExceptions().forEach(ex -> {
+                     functionStatusBuilder.addLatestSourceExceptions(ex);
+                 });
++                functionStatusBuilder.setNumSinkExceptions((long) stats.getTotalSinkExceptions());
+                 stats.getLatestSinkExceptions().forEach(ex -> {
+                     functionStatusBuilder.addLatestSinkExceptions(ex);
+                 });
+diff --git a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/ComponentStatsManager.java b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/ComponentStatsManager.java
+index 623a490..b2a4818 100644
+--- a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/ComponentStatsManager.java
++++ b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/ComponentStatsManager.java
+@@ -111,6 +111,10 @@ public abstract class ComponentStatsManager implements AutoCloseable {
+ 
+     public abstract double getTotalUserExceptions();
+ 
++    public abstract double getTotalSourceExceptions();
++
++    public abstract double getTotalSinkExceptions();
++
+     public abstract double getLastInvocation();
+ 
+     public abstract double getAvgProcessLatency();
+diff --git a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/FunctionStatsManager.java b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/FunctionStatsManager.java
+index 3db2ec9..b29495d 100644
+--- a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/FunctionStatsManager.java
++++ b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/FunctionStatsManager.java
+@@ -371,6 +371,16 @@ public class FunctionStatsManager extends ComponentStatsManager{
+         return _statTotalRecordsReceived.get();
+     }
+ 
++    @Override
++    public double getTotalSourceExceptions() {
++        return 0;
++    }
++
++    @Override
++    public double getTotalSinkExceptions() {
++        return 0;
++    }
++
+     @Override
+     public double getTotalSysExceptions() {
+         return _statTotalSysExceptions.get();
+diff --git a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SinkStatsManager.java b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SinkStatsManager.java
+index a0536ef..8f5c3ce 100644
+--- a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SinkStatsManager.java
++++ b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SinkStatsManager.java
+@@ -309,6 +309,16 @@ public class SinkStatsManager extends ComponentStatsManager {
+         return _statTotalRecordsReceived.get();
+     }
+ 
++    @Override
++    public double getTotalSourceExceptions() {
++        return 0;
++    }
++
++    @Override
++    public double getTotalSinkExceptions() {
++        return _statTotalSinkExceptions.get();
++    }
++
+     @Override
+     public double getTotalSysExceptions() {
+         return _statTotalSysExceptions.get();
+diff --git a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SourceStatsManager.java b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SourceStatsManager.java
+index fd67984..92a93ea 100644
+--- a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SourceStatsManager.java
++++ b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SourceStatsManager.java
+@@ -308,6 +308,16 @@ public class SourceStatsManager extends ComponentStatsManager {
+         return _statTotalRecordsReceived.get();
+     }
+ 
++    @Override
++    public double getTotalSourceExceptions() {
++        return _statTotalSourceExceptions.get();
++    }
++
++    @Override
++    public double getTotalSinkExceptions() {
++        return 0;
++    }
++
+     @Override
+     public double getTotalSysExceptions() {
+         return _statTotalSysExceptions.get();
+diff --git a/pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/JavaInstanceRunnableSinkSourceExceptionsTest.java b/pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/JavaInstanceRunnableSinkSourceExceptionsTest.java
+new file mode 100644
+index 0000000..a911e4b
+--- /dev/null
++++ b/pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/JavaInstanceRunnableSinkSourceExceptionsTest.java
+@@ -0,0 +1,96 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.instance;
++
++import static org.testng.Assert.assertEquals;
++import java.lang.reflect.Field;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import org.apache.pulsar.functions.instance.stats.ComponentStatsManager;
++import org.apache.pulsar.functions.instance.stats.FunctionCollectorRegistry;
++import org.apache.pulsar.functions.proto.Function.FunctionDetails;
++import org.apache.pulsar.functions.proto.InstanceCommunication;
++import org.testng.annotations.AfterClass;
++import org.testng.annotations.Test;
++
++public class JavaInstanceRunnableSinkSourceExceptionsTest {
++
++    private final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
++
++    @AfterClass(alwaysRun = true)
++    public void cleanup() {
++        executor.shutdownNow();
++    }
++
++    private InstanceCommunication.FunctionStatus statusAfterExceptions(FunctionDetails.ComponentType type,
++                                                                       int sinkExceptions,
++                                                                       int sourceExceptions) throws Exception {
++        String name = "exc-" + type;
++        InstanceConfig config = new InstanceConfig();
++        config.setFunctionDetails(FunctionDetails.newBuilder().setTenant("t").setNamespace("n")
++                .setName(name).setComponentType(type).build());
++        config.setInstanceId(0);
++        config.setClusterName("c");
++        FunctionCollectorRegistry registry = FunctionCollectorRegistry.getDefaultImplementation();
++        JavaInstanceRunnable runnable =
++                new JavaInstanceRunnable(config, null, null, null, null, null, null, registry, null);
++        String[] labels = {"t", "t/n", name, "0", "c", "t/n/" + name};
++        ComponentStatsManager stats = ComponentStatsManager.getStatsManager(registry, labels, executor, type);
++        setField(runnable, "stats", stats);
++        setField(runnable, "isInitialized", true);
++        for (int i = 0; i < sinkExceptions; i++) {
++            stats.incrSinkExceptions(new RuntimeException("sink " + i));
++        }
++        for (int i = 0; i < sourceExceptions; i++) {
++            stats.incrSourceExceptions(new RuntimeException("source " + i));
++        }
++        return runnable.getFunctionStatus().build();
++    }
++
++    private static void setField(Object target, String fieldName, Object value) throws Exception {
++        Field field = JavaInstanceRunnable.class.getDeclaredField(fieldName);
++        field.setAccessible(true);
++        field.set(target, value);
++    }
++
++    @Test
++    public void testSinkExceptionsReportedInStatus() throws Exception {
++        InstanceCommunication.FunctionStatus status =
++                statusAfterExceptions(FunctionDetails.ComponentType.SINK, 3, 0);
++        assertEquals(status.getNumSinkExceptions(), 3);
++        assertEquals(status.getNumSourceExceptions(), 0);
++    }
++
++    @Test
++    public void testSourceExceptionsReportedInStatus() throws Exception {
++        InstanceCommunication.FunctionStatus status =
++                statusAfterExceptions(FunctionDetails.ComponentType.SOURCE, 0, 4);
++        assertEquals(status.getNumSourceExceptions(), 4);
++        assertEquals(status.getNumSinkExceptions(), 0);
++    }
++
++    @Test
++    public void testFunctionReportsNoSinkOrSourceExceptions() throws Exception {
++        InstanceCommunication.FunctionStatus status =
++                statusAfterExceptions(FunctionDetails.ComponentType.FUNCTION, 2, 5);
++        assertEquals(status.getNumSinkExceptions(), 0);
++        assertEquals(status.getNumSourceExceptions(), 0);
++        assertEquals(status.getNumSystemExceptions(), 7);
++    }
++}

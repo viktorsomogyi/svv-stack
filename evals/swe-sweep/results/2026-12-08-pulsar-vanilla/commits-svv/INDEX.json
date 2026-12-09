@@ -1,0 +1,1527 @@
+{
+ "commits": [
+  {
+   "hv": 1,
+   "subject": "notify ledger metadata listeners on ledger path changes",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedder.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java",
+    "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java",
+    "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManager.java",
+    "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManagerTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java",
+    "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java"
+   ]
+  },
+  {
+   "hv": 2,
+   "subject": "interpret backlog quota time limit in seconds for non-precise eviction",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/BacklogQuotaManagerTimeLimitEvictionTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java"
+   ]
+  },
+  {
+   "hv": 3,
+   "subject": "initialize RocksDB sequential id key instead of resetting instance id",
+   "files": [
+    "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/impl/RocksdbMetadataStore.java",
+    "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/impl/RocksdbMetadataStoreEphemeralTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 4,
+   "subject": "honor __jsr310ConversionEnabled in SchemaDefinitionBuilder.withProperties",
+   "files": [
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImpl.java",
+    "pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImplTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 5,
+   "subject": "register timestamp-micros conversion when JSR310 conversion is enabled",
+   "files": [
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/AvroSchema.java",
+    "pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/AvroSchemaJsr310TimestampMicrosTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 6,
+   "subject": "report delivered message count in namespace proxy stats",
+   "files": [
+    "pulsar-websocket/src/main/java/org/apache/pulsar/websocket/stats/ProxyStats.java",
+    "pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsTest.java"
+   ],
+   "shared": [
+    "pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsTest.java"
+   ]
+  },
+  {
+   "hv": 7,
+   "subject": "compare inbound bandwidth with previous inbound bandwidth in quota update",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/SimpleLoadManagerImpl.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/SimpleLoadManagerImplQuotaUpdateTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 8,
+   "subject": "recalculate proxy connection and topic stats periodically",
+   "files": [
+    "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyService.java",
+    "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStatsSchedulingTest.java",
+    "pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsTest.java"
+   ],
+   "shared": [
+    "pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsTest.java"
+   ]
+  },
+  {
+   "hv": 9,
+   "subject": "emit valid Prometheus labels for system metrics with a cluster label",
+   "files": [
+    "pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java",
+    "pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 10,
+   "subject": "return the updated value when MetadataCache retries after a bad version",
+   "files": [
+    "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java",
+    "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 11,
+   "subject": "reject reader key hash range end of 65536",
+   "files": [
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ReaderBuilderImpl.java",
+    "pulsar-client/src/test/java/org/apache/pulsar/client/impl/ReaderBuilderImplTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 12,
+   "subject": "reject unknown min_available failover policy params",
+   "files": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdNamespaceIsolationPolicy.java",
+    "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdNamespaceIsolationPolicyParamsTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 13,
+   "subject": "use the proxy address as destination of the generated PROXY header",
+   "files": [
+    "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyHAProxyDestinationAddressTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 14,
+   "subject": "treat MetadataStoreCacheLoader operation timeout as milliseconds",
+   "files": [
+    "pulsar-broker-common/src/main/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoader.java",
+    "pulsar-broker-common/src/test/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoaderTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 15,
+   "subject": "honor jittered maximum rollover time when checking if ledger is full",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerRolloverJitterTest.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java"
+   ]
+  },
+  {
+   "hv": 16,
+   "subject": "add moved bundle load to least loaded broker in DeviationShedder",
+   "files": [
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedderTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 17,
+   "subject": "remove all occurrences in GrowablePriorityLongPairQueue.remove(long, long)",
+   "files": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java"
+   ],
+   "shared": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java"
+   ]
+  },
+  {
+   "hv": 18,
+   "subject": "restore heap order after removing a non-root element in GrowablePriorityLongPairQueue",
+   "files": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueHeapOrderTest.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java"
+   ],
+   "shared": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java"
+   ]
+  },
+  {
+   "hv": 19,
+   "subject": "reject NAR entries that resolve outside the extraction directory",
+   "files": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdSinks.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java",
+    "pulsar-common/src/main/java/org/apache/pulsar/common/nar/NarUnpacker.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/nar/NarUnpackerPathTraversalTest.java"
+   ],
+   "shared": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdSinks.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java"
+   ]
+  },
+  {
+   "hv": 20,
+   "subject": "abort the transaction when commit fails because an op failed",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptors.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java",
+    "pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplCommitFailureTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java"
+   ]
+  },
+  {
+   "hv": 21,
+   "subject": "download the package by URL when updating a function from a package URL",
+   "files": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java",
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdSinks.java",
+    "pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/FunctionsImpl.java",
+    "pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/rest/api/v3/FunctionApiV3ResourceUpdatePackageUrlTest.java"
+   ],
+   "shared": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java",
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdSinks.java"
+   ]
+  },
+  {
+   "hv": 22,
+   "subject": "keep the offload info of the last ledger when reopening a managed ledger",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadLastLedgerReloadTest.java",
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java",
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java"
+   ]
+  },
+  {
+   "hv": 23,
+   "subject": "open function state tables in the request's state namespace",
+   "files": [
+    "pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/ComponentImpl.java",
+    "pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/rest/api/ComponentImplStateNamespaceTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 24,
+   "subject": "register the namespace with the new resource group when it is switched",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceConfigListener.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceSwitchTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 25,
+   "subject": "fix NPEs with thread-local publish producers in ContextImpl",
+   "files": [
+    "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/ContextImpl.java",
+    "pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/ContextImplThreadLocalProducerTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 26,
+   "subject": "forward onFilter to NAR-loaded broker interceptors",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/intercept/BrokerInterceptorOnFilterTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java"
+   ]
+  },
+  {
+   "hv": 27,
+   "subject": "keep outputSchemaType from the function config file when -st is not given",
+   "files": [
+    "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java"
+   ],
+   "shared": [
+    "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java"
+   ]
+  },
+  {
+   "hv": 28,
+   "subject": "keep maxMessageRetries from the sink config file when --max-redeliver-count is not given",
+   "files": [
+    "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdSinksMaxMessageRetriesConfigFileTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 29,
+   "subject": "use the resolved sink archive to detect package URLs in sinks create/update",
+   "files": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdSinks.java",
+    "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdSinksArchiveUrlConfigFileTest.java"
+   ],
+   "shared": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdSinks.java"
+   ]
+  },
+  {
+   "hv": 30,
+   "subject": "support py and go package URLs in functions update",
+   "files": [
+    "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsUpdatePackageUrlTest.java",
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java"
+   ],
+   "shared": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java"
+   ]
+  },
+  {
+   "hv": 31,
+   "subject": "keep forwardSourceMessageProperty from the function config file",
+   "files": [
+    "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsForwardSourceMessagePropertyTest.java",
+    "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java",
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java"
+   ],
+   "shared": [
+    "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java",
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java"
+   ]
+  },
+  {
+   "hv": 32,
+   "subject": "check every line for the PEM header when loading a private key",
+   "files": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityPemLeadingLinesTest.java"
+   ],
+   "shared": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java"
+   ]
+  },
+  {
+   "hv": 33,
+   "subject": "honor the managedLedgerDataReadPriority broker setting for offload policies",
+   "files": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/policies/data/OffloadPoliciesImpl.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/policies/data/OffloadPoliciesReadPriorityCompatibilityTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 34,
+   "subject": "use the metadata store operation timeout for namespace policy authorization",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/web/PulsarWebResource.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/web/PulsarWebResourceNamespacePolicyTimeoutTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 35,
+   "subject": "use one hour in milliseconds as the offload retry backoff cap",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadCleanupRetryTest.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java"
+   ]
+  },
+  {
+   "hv": 36,
+   "subject": "return the permits of messages cleared on transaction abort",
+   "files": [
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java",
+    "pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplAbortPermitsTest.java"
+   ],
+   "shared": [
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java"
+   ]
+  },
+  {
+   "hv": 37,
+   "subject": "initialize the topics client in persistent stats",
+   "files": [
+    "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdPersistentTopics.java",
+    "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdPersistentTopicsStatsTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 38,
+   "subject": "release entries the streaming entry reader drops",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReader.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReaderLeakTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 39,
+   "subject": "load every certificate of PEM files for auto-refresh TLS",
+   "files": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/KeyManagerProxy.java",
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/TrustManagerProxy.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/KeyManagerProxyCertChainTest.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/TrustManagerProxyCertBundleTest.java",
+    "pulsar-common/src/test/resources/ssl/cert-bundle/ca-bundle.pem",
+    "pulsar-common/src/test/resources/ssl/cert-bundle/leaf-chain.pem"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 40,
+   "subject": "use the default trust store for a blank auto-refresh trust path",
+   "files": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityAutoRefreshBlankTrustTest.java",
+    "pulsar-common/src/test/resources/ssl/cert-bundle/leaf-key.pem"
+   ],
+   "shared": [
+    "pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java"
+   ]
+  },
+  {
+   "hv": 41,
+   "subject": "report sink and source exception counts in the instance status",
+   "files": [
+    "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/JavaInstanceRunnable.java",
+    "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/ComponentStatsManager.java",
+    "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/FunctionStatsManager.java",
+    "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SinkStatsManager.java",
+    "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SourceStatsManager.java",
+    "pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/JavaInstanceRunnableSinkSourceExceptionsTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 42,
+   "subject": "call the backlog-quota-check endpoint from the admin client",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java",
+    "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java",
+    "pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/BrokersImplBacklogQuotaCheckTest.java",
+    "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java",
+    "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java"
+   ]
+  },
+  {
+   "hv": 43,
+   "subject": "release the pending write op of rejected transactional publishes",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPendingWriteOpsTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java"
+   ]
+  },
+  {
+   "hv": 44,
+   "subject": "keep the cursor heap ordered when removing a cursor",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainerRemoveTest.java",
+    "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java",
+    "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java"
+   ]
+  },
+  {
+   "hv": 45,
+   "subject": "drop transactional messages that fail the publish checks",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java"
+   ]
+  },
+  {
+   "hv": 46,
+   "subject": "stop function runtime options from mutating the worker defaults",
+   "files": [
+    "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java",
+    "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizerMergeIsolationTest.java"
+   ],
+   "shared": [
+    "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java"
+   ]
+  },
+  {
+   "hv": 47,
+   "subject": "read the requested scope when setting max unacked messages per consumer",
+   "files": [
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesMaxUnackedOnConsumerGlobalTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 48,
+   "subject": "recover batch index acks persisted in the cursor metadata",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorImpl.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorBatchIndexMetadataRecoveryTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 49,
+   "subject": "keep metadataStoreUrl from the config file when no CLI flag is given",
+   "files": [
+    "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyServiceStarter.java",
+    "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStarterMetadataStoreUrlTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 50,
+   "subject": "balance the topic usage count when a subscribe fails",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicSubscribeUsageCountTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java"
+   ]
+  },
+  {
+   "hv": 51,
+   "subject": "propagate produced partition stats failures in transaction metadata",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TransactionsBase.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TransactionsBaseMetadataTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 52,
+   "subject": "respond to forced tenant deletion only once it completes",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseForceDeleteTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java"
+   ]
+  },
+  {
+   "hv": 53,
+   "subject": "give each message unpacked from a batch its own properties",
+   "files": [
+    "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java",
+    "pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/TopicsImplBatchPropertiesTest.java"
+   ],
+   "shared": [
+    "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java"
+   ]
+  },
+  {
+   "hv": 54,
+   "subject": "use the default image when no image is configured for the runtime",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java",
+    "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java",
+    "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeDockerImageTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java"
+   ]
+  },
+  {
+   "hv": 55,
+   "subject": "apply retry and dead letter settings on sink update",
+   "files": [
+    "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsValidateUpdateRetryTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 56,
+   "subject": "apply the function batchBuilder setting to its producer",
+   "files": [
+    "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java",
+    "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsBatchBuilderTest.java"
+   ],
+   "shared": [
+    "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java"
+   ]
+  },
+  {
+   "hv": 57,
+   "subject": "keep input consumer properties when converting function details back",
+   "files": [
+    "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsConsumerPropertiesTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 58,
+   "subject": "choose broker connection TLS type from brokerClientTlsEnabledWithKeyStore",
+   "files": [
+    "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java",
+    "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/DirectProxyHandlerBrokerTlsTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 60,
+   "subject": "return the customized StatefulSet from createStatefulSet",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java",
+    "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeCustomizerResultTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java"
+   ]
+  },
+  {
+   "hv": 61,
+   "subject": "fail transaction commits on a closed pending ack handle",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImplCloseTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java"
+   ]
+  },
+  {
+   "hv": 62,
+   "subject": "report dropped messages, not drop events, in producer msgDropRate",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerMessageDropRateTest.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java"
+   ]
+  },
+  {
+   "hv": 63,
+   "subject": "end the cursor ledger open op when the open completes",
+   "files": [
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorLedgerOpenOpStatsTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 65,
+   "subject": "return 422 for invalid schema data on schema upload",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceInvalidSchemaTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java"
+   ]
+  },
+  {
+   "hv": 66,
+   "subject": "delete from metadata when a pending open fails in asyncDelete",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryImpl.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryDeleteOpenFailureTest.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryImpl.java"
+   ]
+  },
+  {
+   "hv": 67,
+   "subject": "fail managed ledger deletion when a cursor ledger delete fails",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryImpl.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryDeleteCursorFailureTest.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryImpl.java"
+   ]
+  },
+  {
+   "hv": 68,
+   "subject": "delete the pending ack ledger of subscriptions with encoded names",
+   "files": [
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/transaction/pendingack/PendingAckStoreDeleteEncodedSubscriptionTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 69,
+   "subject": "parse customSchemaInputs as ConsumerConfig JSON on function update",
+   "files": [
+    "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java",
+    "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsCustomSchemaInputsUpdateTest.java"
+   ],
+   "shared": [
+    "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java"
+   ]
+  },
+  {
+   "hv": 70,
+   "subject": "wait for subscription permission revocation before responding",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespacesRevokeSubscriptionPermissionTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 71,
+   "subject": "carry sink input schemaProperties through SinkConfigUtils conversions",
+   "files": [
+    "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/SinkConfigUtils.java",
+    "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsSchemaPropertiesTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 72,
+   "subject": "complete a read operation once when auto-skipping a non-recoverable ledger",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OpReadEntryAutoSkipPendingReadOpsTest.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java"
+   ]
+  },
+  {
+   "hv": 73,
+   "subject": "read at most the requested number of entries from the compacted ledger",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java",
+    "pulsar-broker/src/main/java/org/apache/pulsar/compaction/CompactedTopicImpl.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/compaction/CompactedTopicReadCountTest.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java"
+   ]
+  },
+  {
+   "hv": 74,
+   "subject": "stop getTenantAdmin after rejecting a non-super-user",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseGetTenantAdminTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java"
+   ]
+  },
+  {
+   "hv": 75,
+   "subject": "convert KEY_VALUE schema payloads in compatibility and version lookups",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceKeyValueTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java"
+   ]
+  },
+  {
+   "hv": 76,
+   "subject": "honor the replicated flag when creating a subscription on a partitioned topic",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/PartitionedTopicReplicatedSubscriptionTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 77,
+   "subject": "stop function updates from mutating the existing config's input specs",
+   "files": [
+    "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java",
+    "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsValidateUpdateIsolationTest.java"
+   ],
+   "shared": [
+    "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java"
+   ]
+  },
+  {
+   "hv": 78,
+   "subject": "don't fail an uninitialized read op when the read position is past the last ledger",
+   "files": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java",
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java",
+    "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorReadPastLastLedgerTest.java"
+   ],
+   "shared": [
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java",
+    "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java"
+   ]
+  },
+  {
+   "hv": 79,
+   "subject": "report the topic-level message drop rate of non-persistent topics",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopic.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopicMsgDropRateTest.java"
+   ],
+   "shared": []
+  },
+  {
+   "hv": 80,
+   "subject": "keep the throttled connections gauge from going negative",
+   "files": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java",
+    "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ServerCnxThrottledConnectionsGaugeTest.java"
+   ],
+   "shared": [
+    "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java"
+   ]
+  },
+  {
+   "hv": 81,
+   "subject": "release the buffer used to encode key/value schema data",
+   "files": [
+    "pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java",
+    "pulsar-common/src/test/java/org/apache/pulsar/client/impl/schema/SchemaUtilsKeyValueBufferReleaseTest.java"
+   ],
+   "shared": [
+    "pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java"
+   ]
+  },
+  {
+   "hv": 82,
+   "subject": "release memory, permits and payload when an oversized batch is dropped",
+   "files": [
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageContainerImpl.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageKeyBasedContainer.java",
+    "pulsar-client/src/test/java/org/apache/pulsar/client/impl/ProducerImplOversizeBatchReleaseTest.java",
+    "pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java"
+   ],
+   "shared": [
+    "pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java"
+   ]
+  },
+  {
+   "hv": 83,
+   "subject": "drop stale-epoch messages in multi-topic receiveAsync",
+   "files": [
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/MessageImpl.java",
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImpl.java",
+    "pulsar-client/src/test/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImplReceiveAsyncEpochTest.java"
+   ],
+   "shared": [
+    "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java"
+   ]
+  }
+ ],
+ "unassigned_files": [
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespaceSplitInvalidAlgorithmTest.java"
+ ],
+ "owners": {
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java": [
+   42,
+   44
+  ],
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorImpl.java": [
+   48
+  ],
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryImpl.java": [
+   66,
+   67
+  ],
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java": [
+   15,
+   22,
+   35,
+   78
+  ],
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java": [
+   72,
+   73,
+   78
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorBatchIndexMetadataRecoveryTest.java": [
+   48
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainerRemoveTest.java": [
+   44
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorLedgerOpenOpStatsTest.java": [
+   63
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorReadPastLastLedgerTest.java": [
+   78
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryDeleteCursorFailureTest.java": [
+   67
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryDeleteOpenFailureTest.java": [
+   66
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerRolloverJitterTest.java": [
+   15
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadCleanupRetryTest.java": [
+   35
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadLastLedgerReloadTest.java": [
+   22
+  ],
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OpReadEntryAutoSkipPendingReadOpsTest.java": [
+   72
+  ],
+  "pulsar-broker-common/src/main/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoader.java": [
+   14
+  ],
+  "pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java": [
+   9
+  ],
+  "pulsar-broker-common/src/test/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoaderTest.java": [
+   14
+  ],
+  "pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsTest.java": [
+   9
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java": [
+   70
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java": [
+   76
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java": [
+   54,
+   65,
+   75
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java": [
+   52,
+   74
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TransactionsBase.java": [
+   51
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java": [
+   20,
+   26
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptors.java": [
+   20
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedder.java": [
+   1
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/SimpleLoadManagerImpl.java": [
+   7
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceConfigListener.java": [
+   24
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java": [
+   1,
+   2
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java": [
+   43,
+   45,
+   62
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java": [
+   60,
+   80
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopic.java": [
+   79
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java": [
+   42,
+   43,
+   50
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReader.java": [
+   38
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java": [
+   54,
+   61
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/web/PulsarWebResource.java": [
+   34
+  ],
+  "pulsar-broker/src/main/java/org/apache/pulsar/compaction/CompactedTopicImpl.java": [
+   73
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespaceSplitInvalidAlgorithmTest.java": [],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespacesRevokeSubscriptionPermissionTest.java": [
+   70
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/PartitionedTopicReplicatedSubscriptionTest.java": [
+   76
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceInvalidSchemaTest.java": [
+   65
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceKeyValueTest.java": [
+   75
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesMaxUnackedOnConsumerGlobalTest.java": [
+   47
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseForceDeleteTest.java": [
+   52
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseGetTenantAdminTest.java": [
+   74
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TransactionsBaseMetadataTest.java": [
+   51
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/intercept/BrokerInterceptorOnFilterTest.java": [
+   26
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/SimpleLoadManagerImplQuotaUpdateTest.java": [
+   7
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedderTest.java": [
+   16
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceSwitchTest.java": [
+   24
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/BacklogQuotaManagerTimeLimitEvictionTest.java": [
+   2
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerMessageDropRateTest.java": [
+   62
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java": [
+   45,
+   62
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ServerCnxThrottledConnectionsGaugeTest.java": [
+   80
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopicMsgDropRateTest.java": [
+   79
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicSubscribeUsageCountTest.java": [
+   50
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPendingWriteOpsTest.java": [
+   43
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReaderLeakTest.java": [
+   38
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/transaction/pendingack/PendingAckStoreDeleteEncodedSubscriptionTest.java": [
+   68
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImplCloseTest.java": [
+   61
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/web/PulsarWebResourceNamespacePolicyTimeoutTest.java": [
+   34
+  ],
+  "pulsar-broker/src/test/java/org/apache/pulsar/compaction/CompactedTopicReadCountTest.java": [
+   73
+  ],
+  "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java": [
+   42
+  ],
+  "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java": [
+   1,
+   44,
+   53
+  ],
+  "pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/BrokersImplBacklogQuotaCheckTest.java": [
+   42
+  ],
+  "pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/TopicsImplBatchPropertiesTest.java": [
+   53
+  ],
+  "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsForwardSourceMessagePropertyTest.java": [
+   31
+  ],
+  "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java": [
+   27,
+   31
+  ],
+  "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsUpdatePackageUrlTest.java": [
+   30
+  ],
+  "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java": [
+   21,
+   22,
+   30,
+   31
+  ],
+  "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdNamespaceIsolationPolicy.java": [
+   12
+  ],
+  "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdPersistentTopics.java": [
+   37
+  ],
+  "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdSinks.java": [
+   19,
+   21,
+   29
+  ],
+  "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdNamespaceIsolationPolicyParamsTest.java": [
+   12
+  ],
+  "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdPersistentTopicsStatsTest.java": [
+   37
+  ],
+  "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdSinksArchiveUrlConfigFileTest.java": [
+   29
+  ],
+  "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdSinksMaxMessageRetriesConfigFileTest.java": [
+   28
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageContainerImpl.java": [
+   82
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageKeyBasedContainer.java": [
+   82
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java": [
+   1,
+   83
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/MessageImpl.java": [
+   83
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImpl.java": [
+   83
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ReaderBuilderImpl.java": [
+   11
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/AvroSchema.java": [
+   5
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImpl.java": [
+   4
+  ],
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java": [
+   19,
+   20,
+   36
+  ],
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImplReceiveAsyncEpochTest.java": [
+   83
+  ],
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/ProducerImplOversizeBatchReleaseTest.java": [
+   82
+  ],
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/ReaderBuilderImplTest.java": [
+   11
+  ],
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/AvroSchemaJsr310TimestampMicrosTest.java": [
+   5
+  ],
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImplTest.java": [
+   4
+  ],
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplAbortPermitsTest.java": [
+   36
+  ],
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplCommitFailureTest.java": [
+   20
+  ],
+  "pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java": [
+   81,
+   82
+  ],
+  "pulsar-common/src/main/java/org/apache/pulsar/common/nar/NarUnpacker.java": [
+   19
+  ],
+  "pulsar-common/src/main/java/org/apache/pulsar/common/policies/data/OffloadPoliciesImpl.java": [
+   33
+  ],
+  "pulsar-common/src/main/java/org/apache/pulsar/common/util/KeyManagerProxy.java": [
+   39
+  ],
+  "pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java": [
+   32,
+   40
+  ],
+  "pulsar-common/src/main/java/org/apache/pulsar/common/util/TrustManagerProxy.java": [
+   39
+  ],
+  "pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java": [
+   17,
+   18
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/client/impl/schema/SchemaUtilsKeyValueBufferReleaseTest.java": [
+   81
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/common/nar/NarUnpackerPathTraversalTest.java": [
+   19
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/common/policies/data/OffloadPoliciesReadPriorityCompatibilityTest.java": [
+   33
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/KeyManagerProxyCertChainTest.java": [
+   39
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityAutoRefreshBlankTrustTest.java": [
+   40
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityPemLeadingLinesTest.java": [
+   32
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/TrustManagerProxyCertBundleTest.java": [
+   39
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueHeapOrderTest.java": [
+   18
+  ],
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java": [
+   17,
+   18
+  ],
+  "pulsar-common/src/test/resources/ssl/cert-bundle/ca-bundle.pem": [
+   39
+  ],
+  "pulsar-common/src/test/resources/ssl/cert-bundle/leaf-chain.pem": [
+   39
+  ],
+  "pulsar-common/src/test/resources/ssl/cert-bundle/leaf-key.pem": [
+   40
+  ],
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/ContextImpl.java": [
+   25
+  ],
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/JavaInstanceRunnable.java": [
+   41
+  ],
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/ComponentStatsManager.java": [
+   41
+  ],
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/FunctionStatsManager.java": [
+   41
+  ],
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SinkStatsManager.java": [
+   41
+  ],
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SourceStatsManager.java": [
+   41
+  ],
+  "pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/ContextImplThreadLocalProducerTest.java": [
+   25
+  ],
+  "pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/JavaInstanceRunnableSinkSourceExceptionsTest.java": [
+   41
+  ],
+  "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java": [
+   42,
+   46
+  ],
+  "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java": [
+   54
+  ],
+  "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizerMergeIsolationTest.java": [
+   46
+  ],
+  "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeCustomizerResultTest.java": [
+   60
+  ],
+  "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeDockerImageTest.java": [
+   54
+  ],
+  "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java": [
+   56,
+   69,
+   77
+  ],
+  "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/SinkConfigUtils.java": [
+   71
+  ],
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsBatchBuilderTest.java": [
+   56
+  ],
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsConsumerPropertiesTest.java": [
+   57
+  ],
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsCustomSchemaInputsUpdateTest.java": [
+   69
+  ],
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsValidateUpdateIsolationTest.java": [
+   77
+  ],
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsSchemaPropertiesTest.java": [
+   71
+  ],
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsValidateUpdateRetryTest.java": [
+   55
+  ],
+  "pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/ComponentImpl.java": [
+   23
+  ],
+  "pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/FunctionsImpl.java": [
+   21
+  ],
+  "pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/rest/api/ComponentImplStateNamespaceTest.java": [
+   23
+  ],
+  "pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/rest/api/v3/FunctionApiV3ResourceUpdatePackageUrlTest.java": [
+   21
+  ],
+  "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManager.java": [
+   1
+  ],
+  "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java": [
+   10
+  ],
+  "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/impl/RocksdbMetadataStore.java": [
+   3
+  ],
+  "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryTest.java": [
+   10
+  ],
+  "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManagerTest.java": [
+   1
+  ],
+  "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/impl/RocksdbMetadataStoreEphemeralTest.java": [
+   3
+  ],
+  "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java": [
+   58
+  ],
+  "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyService.java": [
+   8
+  ],
+  "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyServiceStarter.java": [
+   49
+  ],
+  "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/DirectProxyHandlerBrokerTlsTest.java": [
+   58
+  ],
+  "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyHAProxyDestinationAddressTest.java": [
+   13
+  ],
+  "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStarterMetadataStoreUrlTest.java": [
+   49
+  ],
+  "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStatsSchedulingTest.java": [
+   8
+  ],
+  "pulsar-websocket/src/main/java/org/apache/pulsar/websocket/stats/ProxyStats.java": [
+   6
+  ],
+  "pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsTest.java": [
+   6,
+   8
+  ]
+ },
+ "tier": {
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java": "write",
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorImpl.java": "write",
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryImpl.java": "write",
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java": "write",
+  "managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java": "write",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorBatchIndexMetadataRecoveryTest.java": "mention",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainerRemoveTest.java": "write",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorLedgerOpenOpStatsTest.java": "mention",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorReadPastLastLedgerTest.java": "write",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryDeleteCursorFailureTest.java": "write",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerFactoryDeleteOpenFailureTest.java": "write",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerRolloverJitterTest.java": "write",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadCleanupRetryTest.java": "mention",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OffloadLastLedgerReloadTest.java": "write",
+  "managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/OpReadEntryAutoSkipPendingReadOpsTest.java": "write",
+  "pulsar-broker-common/src/main/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoader.java": "mention",
+  "pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java": "write",
+  "pulsar-broker-common/src/test/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoaderTest.java": "write",
+  "pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsTest.java": "mention",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TransactionsBase.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptors.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedder.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/SimpleLoadManagerImpl.java": "mention",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceConfigListener.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopic.java": "mention",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReader.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java": "mention",
+  "pulsar-broker/src/main/java/org/apache/pulsar/broker/web/PulsarWebResource.java": "write",
+  "pulsar-broker/src/main/java/org/apache/pulsar/compaction/CompactedTopicImpl.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespaceSplitInvalidAlgorithmTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespacesRevokeSubscriptionPermissionTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/PartitionedTopicReplicatedSubscriptionTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceInvalidSchemaTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceKeyValueTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesMaxUnackedOnConsumerGlobalTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseForceDeleteTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseGetTenantAdminTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TransactionsBaseMetadataTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/intercept/BrokerInterceptorOnFilterTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/SimpleLoadManagerImplQuotaUpdateTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/impl/DeviationShedderTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceSwitchTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/BacklogQuotaManagerTimeLimitEvictionTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerMessageDropRateTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ServerCnxThrottledConnectionsGaugeTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopicMsgDropRateTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicSubscribeUsageCountTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentTopicTxnPendingWriteOpsTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/service/streamingdispatch/StreamingEntryReaderLeakTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/transaction/pendingack/PendingAckStoreDeleteEncodedSubscriptionTest.java": "write",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImplCloseTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/broker/web/PulsarWebResourceNamespacePolicyTimeoutTest.java": "mention",
+  "pulsar-broker/src/test/java/org/apache/pulsar/compaction/CompactedTopicReadCountTest.java": "write",
+  "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java": "mention",
+  "pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java": "mention",
+  "pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/BrokersImplBacklogQuotaCheckTest.java": "mention",
+  "pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/TopicsImplBatchPropertiesTest.java": "mention",
+  "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsForwardSourceMessagePropertyTest.java": "write",
+  "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java": "mention",
+  "pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsUpdatePackageUrlTest.java": "write",
+  "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdFunctions.java": "write",
+  "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdNamespaceIsolationPolicy.java": "write",
+  "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdPersistentTopics.java": "write",
+  "pulsar-client-tools/src/main/java/org/apache/pulsar/admin/cli/CmdSinks.java": "write",
+  "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdNamespaceIsolationPolicyParamsTest.java": "write",
+  "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdPersistentTopicsStatsTest.java": "mention",
+  "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdSinksArchiveUrlConfigFileTest.java": "mention",
+  "pulsar-client-tools/src/test/java/org/apache/pulsar/admin/cli/CmdSinksMaxMessageRetriesConfigFileTest.java": "mention",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageContainerImpl.java": "mention",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageKeyBasedContainer.java": "write",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java": "mention",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/MessageImpl.java": "mention",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImpl.java": "write",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/ReaderBuilderImpl.java": "write",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/AvroSchema.java": "write",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImpl.java": "mention",
+  "pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java": "write",
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImplReceiveAsyncEpochTest.java": "mention",
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/ProducerImplOversizeBatchReleaseTest.java": "write",
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/ReaderBuilderImplTest.java": "mention",
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/AvroSchemaJsr310TimestampMicrosTest.java": "mention",
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImplTest.java": "mention",
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplAbortPermitsTest.java": "mention",
+  "pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplCommitFailureTest.java": "write",
+  "pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java": "write",
+  "pulsar-common/src/main/java/org/apache/pulsar/common/nar/NarUnpacker.java": "write",
+  "pulsar-common/src/main/java/org/apache/pulsar/common/policies/data/OffloadPoliciesImpl.java": "write",
+  "pulsar-common/src/main/java/org/apache/pulsar/common/util/KeyManagerProxy.java": "mention",
+  "pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java": "write",
+  "pulsar-common/src/main/java/org/apache/pulsar/common/util/TrustManagerProxy.java": "mention",
+  "pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java": "write",
+  "pulsar-common/src/test/java/org/apache/pulsar/client/impl/schema/SchemaUtilsKeyValueBufferReleaseTest.java": "mention",
+  "pulsar-common/src/test/java/org/apache/pulsar/common/nar/NarUnpackerPathTraversalTest.java": "write",
+  "pulsar-common/src/test/java/org/apache/pulsar/common/policies/data/OffloadPoliciesReadPriorityCompatibilityTest.java": "write",
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/KeyManagerProxyCertChainTest.java": "write",
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityAutoRefreshBlankTrustTest.java": "mention",
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityPemLeadingLinesTest.java": "mention",
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/TrustManagerProxyCertBundleTest.java": "write",
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueHeapOrderTest.java": "mention",
+  "pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java": "mention",
+  "pulsar-common/src/test/resources/ssl/cert-bundle/ca-bundle.pem": "mention",
+  "pulsar-common/src/test/resources/ssl/cert-bundle/leaf-chain.pem": "mention",
+  "pulsar-common/src/test/resources/ssl/cert-bundle/leaf-key.pem": "mention",
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/ContextImpl.java": "write",
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/JavaInstanceRunnable.java": "mention",
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/ComponentStatsManager.java": "write",
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/FunctionStatsManager.java": "write",
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SinkStatsManager.java": "write",
+  "pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/stats/SourceStatsManager.java": "write",
+  "pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/ContextImplThreadLocalProducerTest.java": "write",
+  "pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/JavaInstanceRunnableSinkSourceExceptionsTest.java": "mention",
+  "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java": "write",
+  "pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java": "write",
+  "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizerMergeIsolationTest.java": "mention",
+  "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeCustomizerResultTest.java": "mention",
+  "pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeDockerImageTest.java": "write",
+  "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java": "write",
+  "pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/SinkConfigUtils.java": "write",
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsBatchBuilderTest.java": "mention",
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsConsumerPropertiesTest.java": "mention",
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsCustomSchemaInputsUpdateTest.java": "write",
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsValidateUpdateIsolationTest.java": "mention",
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsSchemaPropertiesTest.java": "mention",
+  "pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsValidateUpdateRetryTest.java": "write",
+  "pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/ComponentImpl.java": "write",
+  "pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/FunctionsImpl.java": "write",
+  "pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/rest/api/ComponentImplStateNamespaceTest.java": "write",
+  "pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/rest/api/v3/FunctionApiV3ResourceUpdatePackageUrlTest.java": "mention",
+  "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManager.java": "write",
+  "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java": "write",
+  "pulsar-metadata/src/main/java/org/apache/pulsar/metadata/impl/RocksdbMetadataStore.java": "mention",
+  "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryTest.java": "mention",
+  "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManagerTest.java": "write",
+  "pulsar-metadata/src/test/java/org/apache/pulsar/metadata/impl/RocksdbMetadataStoreEphemeralTest.java": "mention",
+  "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java": "write",
+  "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyService.java": "write",
+  "pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyServiceStarter.java": "write",
+  "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/DirectProxyHandlerBrokerTlsTest.java": "mention",
+  "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyHAProxyDestinationAddressTest.java": "write",
+  "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStarterMetadataStoreUrlTest.java": "write",
+  "pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStatsSchedulingTest.java": "write",
+  "pulsar-websocket/src/main/java/org/apache/pulsar/websocket/stats/ProxyStats.java": "mention",
+  "pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsTest.java": "mention"
+ }
+}

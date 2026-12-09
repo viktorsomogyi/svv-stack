@@ -1,0 +1,93 @@
+# HV-42: SystemTopicBasedTopicPoliciesService: avoid NPE cleaning cache when reader creation fails
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/rest/TopicsBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/rest/TopicsBase.java
+index 86e8956..a0f5f1c 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/rest/TopicsBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/rest/TopicsBase.java
+@@ -145,6 +145,7 @@ public class TopicsBase extends PersistentTopicsBase {
+         if (topicName.isPartitioned()) {
+             asyncResponse.resume(new RestException(Status.BAD_REQUEST, "Topic name can't contain "
+                     + "'-partition-' suffix."));
++            return;
+         }
+         String topic = topicName.getPartitionedTopicName();
+         try {
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/SystemTopicBasedTopicPoliciesService.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/SystemTopicBasedTopicPoliciesService.java
+index fc0700e..82d66bc 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/SystemTopicBasedTopicPoliciesService.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/SystemTopicBasedTopicPoliciesService.java
+@@ -262,7 +262,7 @@ public class SystemTopicBasedTopicPoliciesService implements TopicPoliciesServic
+                 if (ex != null) {
+                     log.error("[{}] Failed to create reader on __change_events topic", namespace, ex);
+                     result.completeExceptionally(ex);
+-                    cleanCacheAndCloseReader(reader.getSystemTopic().getTopicName().getNamespaceObject(), false);
++                    cleanCacheAndCloseReader(namespace, false);
+                 } else {
+                     initPolicesCache(reader, result);
+                     result.thenRun(() -> readMorePolicies(reader));
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/SystemTopicPoliciesReaderFailureTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/SystemTopicPoliciesReaderFailureTest.java
+new file mode 100644
+index 0000000..75a9e61
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/SystemTopicPoliciesReaderFailureTest.java
+@@ -0,0 +1,61 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.CALLS_REAL_METHODS;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.mock;
++import static org.testng.Assert.assertFalse;
++import static org.testng.Assert.assertTrue;
++import java.lang.reflect.Method;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ConcurrentHashMap;
++import org.apache.pulsar.common.naming.NamespaceName;
++import org.apache.pulsar.common.util.FutureUtil;
++import org.powermock.reflect.Whitebox;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class SystemTopicPoliciesReaderFailureTest {
++
++    @Test
++    public void testCacheCleanedWhenReaderCreationFails() throws Exception {
++        SystemTopicBasedTopicPoliciesService service =
++                mock(SystemTopicBasedTopicPoliciesService.class, CALLS_REAL_METHODS);
++        Whitebox.setInternalState(service, "policiesCache", new ConcurrentHashMap<>());
++        Whitebox.setInternalState(service, "globalPoliciesCache", new ConcurrentHashMap<>());
++        Whitebox.setInternalState(service, "ownedBundlesCountPerNamespace", new ConcurrentHashMap<>());
++        Whitebox.setInternalState(service, "readerCaches", new ConcurrentHashMap<>());
++        Whitebox.setInternalState(service, "policyCacheInitMap", new ConcurrentHashMap<>());
++        Whitebox.setInternalState(service, "listeners", new ConcurrentHashMap<>());
++        NamespaceName namespace = NamespaceName.get("tenant/ns");
++        doReturn(FutureUtil.failedFuture(new RuntimeException("failed")))
++                .when(service).createSystemTopicClientWithRetry(any());
++
++        CompletableFuture<Void> result = new CompletableFuture<>();
++        Method method = SystemTopicBasedTopicPoliciesService.class
++                .getDeclaredMethod("prepareInitPoliciesCache", NamespaceName.class, CompletableFuture.class);
++        method.setAccessible(true);
++        method.invoke(service, namespace, result);
++
++        assertTrue(result.isCompletedExceptionally());
++        assertFalse(service.policyCacheInitMap.containsKey(namespace));
++    }
++}

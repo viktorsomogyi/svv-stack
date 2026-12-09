@@ -1,0 +1,58 @@
+# HV-24: SaslRoleToken: validate user role in two-argument constructor
+diff --git a/pulsar-broker-auth-sasl/src/main/java/org/apache/pulsar/broker/authentication/SaslRoleToken.java b/pulsar-broker-auth-sasl/src/main/java/org/apache/pulsar/broker/authentication/SaslRoleToken.java
+index 7795fa7..a85be7f 100644
+--- a/pulsar-broker-auth-sasl/src/main/java/org/apache/pulsar/broker/authentication/SaslRoleToken.java
++++ b/pulsar-broker-auth-sasl/src/main/java/org/apache/pulsar/broker/authentication/SaslRoleToken.java
+@@ -67,6 +67,7 @@ public class SaslRoleToken implements Principal {
+      * (<code>System.currentTimeMillis() + validityPeriod</code>).
+      */
+     public SaslRoleToken(String userRole, String session) {
++        checkForIllegalArgument(userRole, "userRole");
+         checkForIllegalArgument(session, "session");
+         this.userRole = userRole;
+         this.session = session;
+diff --git a/pulsar-broker-auth-sasl/src/test/java/org/apache/pulsar/broker/authentication/SaslRoleTokenArgumentTest.java b/pulsar-broker-auth-sasl/src/test/java/org/apache/pulsar/broker/authentication/SaslRoleTokenArgumentTest.java
+new file mode 100644
+index 0000000..a093d15
+--- /dev/null
++++ b/pulsar-broker-auth-sasl/src/test/java/org/apache/pulsar/broker/authentication/SaslRoleTokenArgumentTest.java
+@@ -0,0 +1,39 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.authentication;
++
++import org.testng.annotations.Test;
++
++public class SaslRoleTokenArgumentTest {
++
++    @Test(expectedExceptions = IllegalArgumentException.class)
++    public void testEmptyUserRoleRejected() {
++        new SaslRoleToken("", "session");
++    }
++
++    @Test(expectedExceptions = IllegalArgumentException.class)
++    public void testUserRoleWithSeparatorRejected() {
++        new SaslRoleToken("a&b", "session");
++    }
++
++    @Test
++    public void testValidToken() {
++        new SaslRoleToken("role", "session");
++    }
++}

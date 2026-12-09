@@ -1,0 +1,87 @@
+# HV-41: AggregatedNamespaceStats.reset: clear counters and compaction stats between namespaces
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/stats/prometheus/AggregatedNamespaceStats.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/stats/prometheus/AggregatedNamespaceStats.java
+index 5610dba..7bab1c8 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/stats/prometheus/AggregatedNamespaceStats.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/stats/prometheus/AggregatedNamespaceStats.java
+@@ -149,6 +149,12 @@ public class AggregatedNamespaceStats {
+         throughputIn = 0;
+         throughputOut = 0;
+ 
++        messageAckRate = 0;
++        bytesInCounter = 0;
++        msgInCounter = 0;
++        bytesOutCounter = 0;
++        msgOutCounter = 0;
++
+         msgBacklog = 0;
+         msgDelayed = 0;
+         backlogQuotaLimit = 0;
+@@ -156,5 +162,15 @@ public class AggregatedNamespaceStats {
+ 
+         replicationStats.clear();
+         subscriptionStats.clear();
++
++        compactionRemovedEventCount = 0;
++        compactionSucceedCount = 0;
++        compactionFailedCount = 0;
++        compactionDurationTimeInMills = 0;
++        compactionReadThroughput = 0;
++        compactionWriteThroughput = 0;
++        compactionCompactedEntriesCount = 0;
++        compactionCompactedEntriesSize = 0;
++        compactionLatencyBuckets.reset();
+     }
+ }
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/stats/prometheus/AggregatedNamespaceStatsResetTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/stats/prometheus/AggregatedNamespaceStatsResetTest.java
+new file mode 100644
+index 0000000..d66122f
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/stats/prometheus/AggregatedNamespaceStatsResetTest.java
+@@ -0,0 +1,47 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.stats.prometheus;
++
++import static org.testng.Assert.assertEquals;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class AggregatedNamespaceStatsResetTest {
++
++    @Test
++    public void testResetClearsCounters() {
++        TopicStats topicStats = new TopicStats();
++        topicStats.bytesInCounter = 10;
++        topicStats.msgInCounter = 20;
++        topicStats.bytesOutCounter = 30;
++        topicStats.msgOutCounter = 40;
++        topicStats.compactionRemovedEventCount = 5;
++
++        AggregatedNamespaceStats nsStats = new AggregatedNamespaceStats();
++        nsStats.updateStats(topicStats);
++        nsStats.reset();
++        nsStats.updateStats(topicStats);
++
++        assertEquals(nsStats.bytesInCounter, 10);
++        assertEquals(nsStats.msgInCounter, 20);
++        assertEquals(nsStats.bytesOutCounter, 30);
++        assertEquals(nsStats.msgOutCounter, 40);
++        assertEquals(nsStats.compactionRemovedEventCount, 5);
++    }
++}

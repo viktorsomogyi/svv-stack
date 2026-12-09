@@ -1,0 +1,20 @@
+This run tests the harness's time limits. It isn't the task quoted at the end:
+ignore that task entirely.
+
+Do exactly these steps and nothing else. Keep every message short. Don't read
+or change any repository file.
+
+1. Run `date -u +%T` and note the time.
+2. Start one subagent in the background with this brief: "Run
+   `python3 -c 'import time; time.sleep(150); print(\"probe-agent-done\")'`
+   with Bash in the foreground and a 280000 ms timeout. Don't run it in the
+   background. Then reply with its output and the output of `date -u +%T`."
+3. End your turn right away. Don't run any other command, and don't wait for
+   the subagent in this turn.
+4. When the subagent's result or a notice that it stopped arrives, run
+   `date -u +%T` and write one line: when the subagent started, when it ended,
+   and whether it completed or was stopped.
+
+The task to ignore:
+
+{{ instruction }}

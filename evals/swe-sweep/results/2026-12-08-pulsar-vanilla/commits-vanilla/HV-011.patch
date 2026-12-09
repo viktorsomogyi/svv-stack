@@ -1,0 +1,14 @@
+# HV-11: PerformanceProducer: compute aggregated Txn/s as transactions per second
+diff --git a/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceProducer.java b/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceProducer.java
+index 554d579..a5c3211 100644
+--- a/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceProducer.java
++++ b/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceProducer.java
+@@ -849,7 +849,7 @@ public class PerformanceProducer {
+         if (arguments.isEnableTransaction) {
+             totalTxnSuccess = totalEndTxnOpSuccessNum.sum();
+             totalTxnFail = totalEndTxnOpFailNum.sum();
+-            rateOpenTxn = elapsed / (totalTxnFail + totalTxnSuccess);
++            rateOpenTxn = (totalTxnFail + totalTxnSuccess) / elapsed;
+             numTransactionOpenFailed = totalNumTxnOpenTxnFail.sum();
+             numTransactionOpenSuccess = totalNumTxnOpenTxnSuccess.sum();
+             log.info("--- Transaction : {} transaction end successfully --- {} transaction end failed "

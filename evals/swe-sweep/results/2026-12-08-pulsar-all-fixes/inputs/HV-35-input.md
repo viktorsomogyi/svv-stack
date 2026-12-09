@@ -1,0 +1,15 @@
+# HV-35: use one hour in milliseconds as the offload retry backoff cap
+
+## Bug description the run worked from
+
+Repository /pulsar (Apache Pulsar 2.10.1, Maven, offline). Do NOT commit, branch, or edit/delete existing tests. You're the only one running Maven on managed-ledger right now.
+
+Bug (HV-35): managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java ~2969-2970 and ~3179 use `Backoff.exponentialJittered(TimeUnit.SECONDS.toMillis(1), TimeUnit.SECONDS.toHours(1))` (org.apache.bookkeeper.common.util.Backoff). The start is 1000 ms but the max is SECONDS.toHours(1) == 0 instead of the evidently intended one hour in ms (TimeUnit.HOURS.toMillis(1)). With max 0, the second delay computation throws IllegalArgumentException ("bound must be greater than origin") inside Retries, which swallows it. So retrying stops after 2 attempts and the returned future never completes. A verifier reproduced this with the real Backoff/Retries: in cleanupOffloaded (~3179, retried on non-RuntimeException failures such as IOException from deleteOffloaded) there were only 2 attempts, then a silent hang. With HOURS.toMillis(1) there were 11 attempts and the future completed exceptionally. Scratch: /tmp/bkscratch/src/Repro.java.
+
+Tasks:
+1. Add a NEW test class next to the offload tests (managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/, e.g. OffloadCleanupRetryTest), using MockedBookKeeperTestCase and an offloader like OffloadPrefixTest.MockLedgerOffloader (subclass it or write one) whose deleteOffloaded fails with an IOException (a checked exception, so NonFatalPredicate retries) for the first 3 calls and then succeeds, counting calls. Trigger cleanupOffloaded through a real path: e.g. offload a ledger, then have it deleted by retention/trim (time-based retention with a test clock, or size-based retention), so internalTrimLedgers/asyncDeleteLedger calls cleanupOffloaded. Find the right trigger by reading the code paths that call cleanupOffloaded. Assert with Awaitility (e.g. within 20 s) that deleteOffloaded is called at least 4 times (i.e. retries continue past the 2nd attempt; with the fixed cap the delays are about 1s, 1-2s, 1-4s). Confirm it fails on the current code (stuck at 2 calls). Add the ASF header and no explanatory comments. If triggering via trim is impractical, use another realistic path that reaches cleanupOffloaded with a retryable failure, and explain why.
+2. Fix: replace `TimeUnit.SECONDS.toHours(1)` with `TimeUnit.HOURS.toMillis(1)` at both call sites. Nothing else.
+3. Run: mvn -o -q test -pl managed-ledger -Dtest='OffloadCleanupRetryTest,OffloadPrefixTest,OffloadLedgerDeleteTest,OffloadPrefixReadTest' -DtestFailFast=false -Dcheckstyle.skip -Dspotbugs.skip -Dlicense.skip -Drat.skip -DfailIfNoTests=false
+   and: mvn -o -q checkstyle:check -pl managed-ledger -Dpulsar.basedir=/pulsar
+4. Run `git add -N` on the new file.
+Report: files, the main diff, the failure before the fix, and the results after it (including the test's duration).

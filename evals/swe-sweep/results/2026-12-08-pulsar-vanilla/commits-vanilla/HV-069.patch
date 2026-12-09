@@ -1,0 +1,48 @@
+# HV-69: C++ PartitionedConsumerImpl::isConnected: iterate the locked copy of consumers
+# Shared with other commits (combined final diff): pulsar-client-cpp/lib/ConsumerImpl.cc [HV-62,HV-69]
+diff --git a/pulsar-client-cpp/lib/ConsumerImpl.cc b/pulsar-client-cpp/lib/ConsumerImpl.cc
+index b5b5ceb..9f99295 100644
+--- a/pulsar-client-cpp/lib/ConsumerImpl.cc
++++ b/pulsar-client-cpp/lib/ConsumerImpl.cc
+@@ -334,16 +334,18 @@ Optional<SharedBuffer> ConsumerImpl::processMessageChunk(const SharedBuffer& pay
+         if (maxPendingChunkedMessage_ > 0 && chunkedMessageCache_.size() >= maxPendingChunkedMessage_) {
+             chunkedMessageCache_.removeOldestValues(
+                 chunkedMessageCache_.size() - maxPendingChunkedMessage_ + 1,
+-                [this, messageId](const std::string& uuid, const ChunkedMessageCtx& ctx) {
+-                    if (autoAckOldestChunkedMessageOnQueueFull_) {
+-                        doAcknowledgeIndividual(messageId, [uuid, messageId](Result result) {
+-                            if (result != ResultOk) {
+-                                LOG_WARN("Failed to acknowledge discarded chunk, uuid: "
+-                                         << uuid << ", messageId: " << messageId);
+-                            }
+-                        });
+-                    } else {
+-                        trackMessage(messageId);
++                [this](const std::string& uuid, const ChunkedMessageCtx& ctx) {
++                    for (const MessageId& msgId : ctx.getChunkedMessageIds()) {
++                        if (autoAckOldestChunkedMessageOnQueueFull_) {
++                            doAcknowledgeIndividual(msgId, [uuid, msgId](Result result) {
++                                if (result != ResultOk) {
++                                    LOG_WARN("Failed to acknowledge discarded chunk, uuid: "
++                                             << uuid << ", messageId: " << msgId);
++                                }
++                            });
++                        } else {
++                            trackMessage(msgId);
++                        }
+                     }
+                 });
+             it = chunkedMessageCache_.putIfAbsent(
+diff --git a/pulsar-client-cpp/lib/PartitionedConsumerImpl.cc b/pulsar-client-cpp/lib/PartitionedConsumerImpl.cc
+index e43b509..61ee57c 100644
+--- a/pulsar-client-cpp/lib/PartitionedConsumerImpl.cc
++++ b/pulsar-client-cpp/lib/PartitionedConsumerImpl.cc
+@@ -623,7 +623,7 @@ bool PartitionedConsumerImpl::isConnected() const {
+     Lock consumersLock(consumersMutex_);
+     const auto consumers = consumers_;
+     consumersLock.unlock();
+-    for (const auto& consumer : consumers_) {
++    for (const auto& consumer : consumers) {
+         if (!consumer->isConnected()) {
+             return false;
+         }

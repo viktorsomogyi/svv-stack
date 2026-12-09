@@ -1,0 +1,83 @@
+# HV-81: release the buffer used to encode key/value schema data
+# Shared with other commits (combined final diff): pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java [HV-81,HV-82]
+diff --git a/pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java b/pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java
+index b9a1940..b1414d9 100644
+--- a/pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java
++++ b/pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java
+@@ -368,8 +368,12 @@ public final class SchemaUtils {
+         byte[] schema = new byte[dataLength];
+         //record the key value schema respective length
+         ByteBuf byteBuf = ByteBufAllocator.DEFAULT.heapBuffer(dataLength);
+-        byteBuf.writeInt(keyBytes.length).writeBytes(keyBytes).writeInt(valueBytes.length).writeBytes(valueBytes);
+-        byteBuf.readBytes(schema);
++        try {
++            byteBuf.writeInt(keyBytes.length).writeBytes(keyBytes).writeInt(valueBytes.length).writeBytes(valueBytes);
++            byteBuf.readBytes(schema);
++        } finally {
++            byteBuf.release();
++        }
+         return schema;
+     }
+ 
+diff --git a/pulsar-common/src/test/java/org/apache/pulsar/client/impl/schema/SchemaUtilsKeyValueBufferReleaseTest.java b/pulsar-common/src/test/java/org/apache/pulsar/client/impl/schema/SchemaUtilsKeyValueBufferReleaseTest.java
+new file mode 100644
+index 0000000..802608e
+--- /dev/null
++++ b/pulsar-common/src/test/java/org/apache/pulsar/client/impl/schema/SchemaUtilsKeyValueBufferReleaseTest.java
+@@ -0,0 +1,56 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.impl.schema;
++
++import static java.nio.charset.StandardCharsets.UTF_8;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertTrue;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.ByteBufAllocator;
++import io.netty.buffer.PooledByteBufAllocator;
++import io.netty.buffer.Unpooled;
++import java.util.Arrays;
++import org.testng.annotations.Test;
++
++public class SchemaUtilsKeyValueBufferReleaseTest {
++
++    @Test
++    public void testConvertKeyValueDataReleasesBuffer() throws Exception {
++        assertTrue(ByteBufAllocator.DEFAULT instanceof PooledByteBufAllocator);
++        PooledByteBufAllocator allocator = (PooledByteBufAllocator) ByteBufAllocator.DEFAULT;
++
++        char[] chars = new char[17 * 1024 * 1024];
++        Arrays.fill(chars, 'a');
++        String keyString = new String(chars);
++        String json = "{\"key\":\"" + keyString + "\",\"value\":{\"type\":\"string\"}}";
++        byte[] jsonBytes = json.getBytes(UTF_8);
++
++        long baseline = allocator.metric().usedHeapMemory();
++        byte[] result = SchemaUtils.convertKeyValueDataStringToSchemaInfoSchema(jsonBytes);
++        assertEquals(allocator.metric().usedHeapMemory(), baseline);
++
++        byte[] keyBytes = ("\"" + keyString + "\"").getBytes(UTF_8);
++        byte[] valueBytes = "{\"type\":\"string\"}".getBytes(UTF_8);
++        ByteBuf expected = Unpooled.buffer();
++        expected.writeInt(keyBytes.length).writeBytes(keyBytes).writeInt(valueBytes.length).writeBytes(valueBytes);
++        byte[] expectedBytes = new byte[expected.readableBytes()];
++        expected.readBytes(expectedBytes);
++        assertTrue(Arrays.equals(result, expectedBytes));
++    }
++}

@@ -1,0 +1,185 @@
+{
+ "pairs": [
+  {
+   "vanilla": 78,
+   "svv": 52,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 76,
+   "svv": 63,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 74,
+   "svv": 60,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 59,
+   "svv": 14,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 58,
+   "svv": 2,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 57,
+   "svv": 42,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 54,
+   "svv": 37,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 53,
+   "svv": 51,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 50,
+   "svv": 70,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 44,
+   "svv": 13,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 40,
+   "svv": 66,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 37,
+   "svv": 76,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 36,
+   "svv": 74,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 33,
+   "svv": 47,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 32,
+   "svv": 45,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 30,
+   "svv": 43,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 28,
+   "svv": 15,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 26,
+   "svv": 9,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 25,
+   "svv": 8,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 22,
+   "svv": 7,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 21,
+   "svv": 16,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 20,
+   "svv": 5,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 19,
+   "svv": 4,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 18,
+   "svv": 11,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 15,
+   "svv": 21,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 14,
+   "svv": 25,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 8,
+   "svv": 6,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 5,
+   "svv": 10,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 3,
+   "svv": 1,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  },
+  {
+   "vanilla": 2,
+   "svv": 3,
+   "relation": "same",
+   "why": "Both commits fix the same faulty code and wrong behavior, matched by subject and hunks."
+  }
+ ],
+ "notes": "Matched mainly by subject, spot-checked hunks for 78/52, 58/2, 14/25, 32/45, 30/43. A58 also changes oldest-position logic beyond the shared ms/seconds fix. A14/B25: B25 also fixes a broader thread-local NPE."
+}

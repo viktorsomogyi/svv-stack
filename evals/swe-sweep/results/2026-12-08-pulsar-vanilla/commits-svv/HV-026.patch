@@ -1,0 +1,184 @@
+# HV-26: forward onFilter to NAR-loaded broker interceptors
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java [HV-20,HV-26]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java
+index 0f8c182..ca2f448 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java
+@@ -21,6 +21,7 @@ package org.apache.pulsar.broker.intercept;
+ import io.netty.buffer.ByteBuf;
+ import java.io.IOException;
+ import java.util.Map;
++import javax.servlet.FilterChain;
+ import javax.servlet.ServletException;
+ import javax.servlet.ServletRequest;
+ import javax.servlet.ServletResponse;
+@@ -141,6 +142,20 @@ public class BrokerInterceptorWithClassLoader implements BrokerInterceptor {
+         }
+     }
+ 
++    @Override
++    public void onFilter(ServletRequest request, ServletResponse response, FilterChain chain)
++            throws IOException, ServletException {
++        ClassLoader previousContext = Thread.currentThread().getContextClassLoader();
++        FilterChain wrappedChain = (req, resp) -> {
++            try (ClassLoaderSwitcher ignored = new ClassLoaderSwitcher(previousContext)) {
++                chain.doFilter(req, resp);
++            }
++        };
++        try (ClassLoaderSwitcher ignored = new ClassLoaderSwitcher(classLoader)) {
++            this.interceptor.onFilter(request, response, wrappedChain);
++        }
++    }
++
+     @Override
+     public void initialize(PulsarService pulsarService) throws Exception {
+         try (ClassLoaderSwitcher ignored = new ClassLoaderSwitcher(classLoader)) {
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/intercept/BrokerInterceptorOnFilterTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/intercept/BrokerInterceptorOnFilterTest.java
+new file mode 100644
+index 0000000..ed2c30f
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/intercept/BrokerInterceptorOnFilterTest.java
+@@ -0,0 +1,143 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.intercept;
++
++import static org.mockito.Mockito.mock;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertSame;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.AtomicReference;
++import javax.servlet.FilterChain;
++import javax.servlet.ServletRequest;
++import javax.servlet.ServletResponse;
++import org.apache.pulsar.common.nar.NarClassLoader;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class BrokerInterceptorOnFilterTest {
++
++    private static BrokerInterceptor recordingInterceptor(String name, List<String> calls, boolean proceed) {
++        return mock(BrokerInterceptor.class, invocation -> {
++            if (invocation.getMethod().getName().equals("onFilter")) {
++                calls.add(name);
++                if (proceed) {
++                    FilterChain chain = invocation.getArgument(2);
++                    chain.doFilter(invocation.getArgument(0), invocation.getArgument(1));
++                }
++            }
++            return null;
++        });
++    }
++
++    @Test
++    public void testWithClassLoaderDelegatesOnFilter() throws Exception {
++        NarClassLoader narLoader = mock(NarClassLoader.class);
++        AtomicInteger invocations = new AtomicInteger();
++        AtomicReference<ClassLoader> loaderDuringCall = new AtomicReference<>();
++        BrokerInterceptor delegate = mock(BrokerInterceptor.class, invocation -> {
++            if (invocation.getMethod().getName().equals("onFilter")) {
++                invocations.incrementAndGet();
++                loaderDuringCall.set(Thread.currentThread().getContextClassLoader());
++            }
++            return null;
++        });
++        BrokerInterceptorWithClassLoader wrapper = new BrokerInterceptorWithClassLoader(delegate, narLoader);
++        ClassLoader original = Thread.currentThread().getContextClassLoader();
++        AtomicInteger chainCalls = new AtomicInteger();
++
++        wrapper.onFilter(mock(ServletRequest.class), mock(ServletResponse.class),
++                (req, resp) -> chainCalls.incrementAndGet());
++
++        assertEquals(invocations.get(), 1);
++        assertSame(loaderDuringCall.get(), narLoader);
++        assertSame(Thread.currentThread().getContextClassLoader(), original);
++        assertEquals(chainCalls.get(), 0);
++    }
++
++    @Test
++    public void testInterceptorsChainOnFilterInOrder() throws Exception {
++        List<String> calls = new ArrayList<>();
++        Map<String, BrokerInterceptorWithClassLoader> map = new LinkedHashMap<>();
++        map.put("first", new BrokerInterceptorWithClassLoader(
++                recordingInterceptor("first", calls, true), mock(NarClassLoader.class)));
++        map.put("second", new BrokerInterceptorWithClassLoader(
++                recordingInterceptor("second", calls, true), mock(NarClassLoader.class)));
++        BrokerInterceptors interceptors = new BrokerInterceptors(map);
++        ServletRequest request = mock(ServletRequest.class);
++        ServletResponse response = mock(ServletResponse.class);
++        AtomicInteger chainCalls = new AtomicInteger();
++
++        interceptors.onFilter(request, response, (req, resp) -> {
++            assertSame(req, request);
++            assertSame(resp, response);
++            calls.add("chain");
++            chainCalls.incrementAndGet();
++        });
++
++        assertEquals(calls, Arrays.asList("first", "second", "chain"));
++        assertEquals(chainCalls.get(), 1);
++    }
++
++    @Test
++    public void testInterceptorsOnFilterShortCircuit() throws Exception {
++        List<String> calls = new ArrayList<>();
++        Map<String, BrokerInterceptorWithClassLoader> map = new LinkedHashMap<>();
++        map.put("first", new BrokerInterceptorWithClassLoader(
++                recordingInterceptor("first", calls, false), mock(NarClassLoader.class)));
++        map.put("second", new BrokerInterceptorWithClassLoader(
++                recordingInterceptor("second", calls, true), mock(NarClassLoader.class)));
++        BrokerInterceptors interceptors = new BrokerInterceptors(map);
++        AtomicInteger chainCalls = new AtomicInteger();
++
++        interceptors.onFilter(mock(ServletRequest.class), mock(ServletResponse.class),
++                (req, resp) -> chainCalls.incrementAndGet());
++
++        assertEquals(calls, Arrays.asList("first"));
++        assertEquals(chainCalls.get(), 0);
++    }
++
++    @Test
++    public void testOnFilterRestoresCallerClassLoaderForChain() throws Exception {
++        NarClassLoader narLoader = mock(NarClassLoader.class);
++        AtomicReference<ClassLoader> loaderInDelegate = new AtomicReference<>();
++        BrokerInterceptor delegate = mock(BrokerInterceptor.class, invocation -> {
++            if (invocation.getMethod().getName().equals("onFilter")) {
++                loaderInDelegate.set(Thread.currentThread().getContextClassLoader());
++                FilterChain chain = invocation.getArgument(2);
++                chain.doFilter(invocation.getArgument(0), invocation.getArgument(1));
++            }
++            return null;
++        });
++        BrokerInterceptorWithClassLoader wrapper = new BrokerInterceptorWithClassLoader(delegate, narLoader);
++        ClassLoader original = Thread.currentThread().getContextClassLoader();
++        AtomicReference<ClassLoader> loaderInChain = new AtomicReference<>();
++
++        wrapper.onFilter(mock(ServletRequest.class), mock(ServletResponse.class),
++                (req, resp) -> loaderInChain.set(Thread.currentThread().getContextClassLoader()));
++
++        assertSame(loaderInDelegate.get(), narLoader);
++        assertSame(loaderInChain.get(), original);
++        assertSame(Thread.currentThread().getContextClassLoader(), original);
++    }
++}

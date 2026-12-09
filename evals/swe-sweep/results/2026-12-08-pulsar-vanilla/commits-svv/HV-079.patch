@@ -1,0 +1,87 @@
+# HV-79: report the topic-level message drop rate of non-persistent topics
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopic.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopic.java
+index fb6da69..3274766 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopic.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopic.java
+@@ -836,6 +836,7 @@ public class NonPersistentTopic extends AbstractTopic implements Topic, TopicPol
+             NonPersistentPublisherStatsImpl publisherStats = (NonPersistentPublisherStatsImpl) producer.getStats();
+             stats.msgRateIn += publisherStats.msgRateIn;
+             stats.msgThroughputIn += publisherStats.msgThroughputIn;
++            stats.msgDropRate += publisherStats.msgDropRate;
+ 
+             if (producer.isRemote()) {
+                 remotePublishersStats.put(producer.getRemoteCluster(), publisherStats);
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopicMsgDropRateTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopicMsgDropRateTest.java
+new file mode 100644
+index 0000000..b940a5a
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/nonpersistent/NonPersistentTopicMsgDropRateTest.java
+@@ -0,0 +1,68 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service.nonpersistent;
++
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.mock;
++import static org.testng.Assert.assertEquals;
++import org.apache.pulsar.broker.service.BrokerTestBase;
++import org.apache.pulsar.broker.service.Producer;
++import org.apache.pulsar.common.policies.data.stats.NonPersistentPublisherStatsImpl;
++import org.apache.pulsar.common.policies.data.stats.NonPersistentTopicStatsImpl;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class NonPersistentTopicMsgDropRateTest extends BrokerTestBase {
++
++    @BeforeMethod(alwaysRun = true)
++    @Override
++    protected void setup() throws Exception {
++        super.baseSetup();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    @Override
++    protected void cleanup() throws Exception {
++        super.internalCleanup();
++    }
++
++    @Test
++    public void testTopicMsgDropRateAggregatesPublisherDropRates() throws Exception {
++        final String topicName = "non-persistent://prop/ns-abc/dropRateTopic";
++        NonPersistentTopic topic = (NonPersistentTopic) pulsar.getBrokerService()
++                .getOrCreateTopic(topicName).get();
++
++        topic.getProducers().put("p1", mockProducer(5.0));
++        topic.getProducers().put("p2", mockProducer(2.5));
++
++        NonPersistentTopicStatsImpl stats = topic.getStats(false, false, false);
++        assertEquals(stats.getMsgDropRate(), 7.5, 0.0001);
++    }
++
++    private static Producer mockProducer(double msgDropRate) {
++        NonPersistentPublisherStatsImpl publisherStats = new NonPersistentPublisherStatsImpl();
++        publisherStats.msgDropRate = msgDropRate;
++        Producer producer = mock(Producer.class);
++        doReturn(publisherStats).when(producer).getStats();
++        doReturn(false).when(producer).isRemote();
++        return producer;
++    }
++}

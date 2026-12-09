@@ -1,0 +1,155 @@
+# HV-44: keep the cursor heap ordered when removing a cursor
+# Shared with other commits (combined final diff): managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java [HV-42,HV-44], pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java [HV-1,HV-44,HV-53]
+diff --git a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java
+index 65d2541..1dd7f0c 100644
+--- a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java
++++ b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainer.java
+@@ -128,7 +128,13 @@ public class ManagedCursorContainer implements Iterable<ManagedCursor> {
+                 swap(item, lastItem);
+                 heap.remove(item.idx);
+                 // Update the heap
+-                siftDown(lastItem);
++                if (lastItem != item) {
++                    if (lastItem.idx > 0 && getParent(lastItem).position.compareTo(lastItem.position) > 0) {
++                        siftUp(lastItem);
++                    } else {
++                        siftDown(lastItem);
++                    }
++                }
+             }
+         } finally {
+             rwLock.unlockWrite(stamp);
+diff --git a/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainerRemoveTest.java b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainerRemoveTest.java
+new file mode 100644
+index 0000000..fb81d7d
+--- /dev/null
++++ b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorContainerRemoveTest.java
+@@ -0,0 +1,108 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.bookkeeper.mledger.impl;
++
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertNull;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Random;
++import org.apache.bookkeeper.mledger.ManagedCursor;
++import org.testng.annotations.Test;
++
++public class ManagedCursorContainerRemoveTest {
++
++    private static ManagedCursor cursor(String name, PositionImpl position) {
++        ManagedCursor cursor = mock(ManagedCursor.class);
++        when(cursor.getName()).thenReturn(name);
++        when(cursor.isDurable()).thenReturn(true);
++        when(cursor.getMarkDeletedPosition()).thenReturn(position);
++        when(cursor.getReadPosition()).thenReturn(position);
++        return cursor;
++    }
++
++    @Test
++    public void testRemoveKeepsHeapOrderWhenMovedItemMustSiftUp() {
++        ManagedCursorContainer container = new ManagedCursorContainer();
++        container.add(cursor("A", new PositionImpl(1, 0)));
++        container.add(cursor("B", new PositionImpl(10, 0)));
++        ManagedCursor c = cursor("C", new PositionImpl(2, 0));
++        container.add(c);
++        container.add(cursor("D", new PositionImpl(11, 0)));
++        container.add(cursor("E", new PositionImpl(12, 0)));
++        container.add(cursor("F", new PositionImpl(3, 0)));
++        assertEquals(container.getSlowestReaderPosition(), new PositionImpl(1, 0));
++
++        container.removeCursor("D");
++        assertEquals(container.getSlowestReaderPosition(), new PositionImpl(1, 0));
++
++        container.removeCursor("A");
++        assertEquals(container.getSlowestReaderPosition(), new PositionImpl(2, 0));
++
++        container.cursorUpdated(c, new PositionImpl(20, 0));
++        assertEquals(container.getSlowestReaderPosition(), new PositionImpl(3, 0));
++        assertEquals(container.getSlowestReader().getName(), "F");
++    }
++
++    @Test
++    public void testRandomOperationsMatchBruteForceMinimum() {
++        Random random = new Random(12345);
++        ManagedCursorContainer container = new ManagedCursorContainer();
++        Map<String, PositionImpl> expected = new HashMap<>();
++        Map<String, ManagedCursor> cursors = new HashMap<>();
++        int nextId = 0;
++
++        for (int i = 0; i < 20000; i++) {
++            List<String> names = new ArrayList<>(expected.keySet());
++            int op = names.size() < 8 ? 0 : random.nextInt(3);
++            if (op == 0) {
++                String name = "c" + (nextId++);
++                PositionImpl position = new PositionImpl(random.nextInt(100), 0);
++                ManagedCursor cursor = cursor(name, position);
++                container.add(cursor);
++                expected.put(name, position);
++                cursors.put(name, cursor);
++            } else if (op == 1) {
++                String name = names.get(random.nextInt(names.size()));
++                container.removeCursor(name);
++                expected.remove(name);
++                cursors.remove(name);
++            } else {
++                String name = random.nextBoolean()
++                        ? Collections.min(expected.entrySet(), Map.Entry.comparingByValue()).getKey()
++                        : names.get(random.nextInt(names.size()));
++                PositionImpl position = new PositionImpl(expected.get(name).getLedgerId() + 1 + random.nextInt(20), 0);
++                container.cursorUpdated(cursors.get(name), position);
++                expected.put(name, position);
++            }
++
++            PositionImpl min = expected.values().stream().min(PositionImpl::compareTo).orElse(null);
++            if (min == null) {
++                assertNull(container.getSlowestReaderPosition());
++            } else {
++                assertEquals(container.getSlowestReaderPosition(), min, "step " + i);
++            }
++        }
++    }
++}
+diff --git a/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java b/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java
+index dbdaffd..a188fe8 100644
+--- a/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java
++++ b/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java
+@@ -1528,12 +1528,13 @@ public class TopicsImpl extends BaseResource implements Topics {
+             try {
+                 ByteBuf singleMessagePayload =
+                         Commands.deSerializeSingleMessageInBatch(buf, singleMessageMetadata, i, batchSize);
++                Map<String, String> msgProperties = new TreeMap<>(properties);
+                 if (singleMessageMetadata.getPropertiesCount() > 0) {
+                     for (KeyValue entry : singleMessageMetadata.getPropertiesList()) {
+-                        properties.put(entry.getKey(), entry.getValue());
++                        msgProperties.put(entry.getKey(), entry.getValue());
+                     }
+                 }
+-                MessageImpl message = new MessageImpl<>(topic, batchMsgId, properties, singleMessagePayload,
++                MessageImpl message = new MessageImpl<>(topic, batchMsgId, msgProperties, singleMessagePayload,
+                         Schema.BYTES, msgMetadataBuilder);
+                 if (brokerEntryMetadata != null) {
+                     message.setBrokerEntryMetadata(brokerEntryMetadata);

@@ -1,0 +1,110 @@
+# HV-49: keep metadataStoreUrl from the config file when no CLI flag is given
+diff --git a/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyServiceStarter.java b/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyServiceStarter.java
+index 4df3622..9a4d294 100644
+--- a/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyServiceStarter.java
++++ b/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyServiceStarter.java
+@@ -143,12 +143,11 @@ public class ProxyServiceStarter {
+             // load config file
+             config = PulsarConfigurationLoader.create(configFile, ProxyConfiguration.class);
+ 
+-            if (isBlank(metadataStoreUrl)) {
+-                // Use zookeeperServers from command line if metadataStoreUrl is empty;
+-                config.setMetadataStoreUrl(zookeeperServers);
+-            } else {
++            if (!isBlank(metadataStoreUrl)) {
+                 // Use metadataStoreUrl from command line
+                 config.setMetadataStoreUrl(metadataStoreUrl);
++            } else if (!isBlank(zookeeperServers)) {
++                config.setMetadataStoreUrl(zookeeperServers);
+             }
+ 
+             if (!isBlank(globalZookeeperServers)) {
+diff --git a/pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStarterMetadataStoreUrlTest.java b/pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStarterMetadataStoreUrlTest.java
+new file mode 100644
+index 0000000..de7fc71
+--- /dev/null
++++ b/pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/ProxyServiceStarterMetadataStoreUrlTest.java
+@@ -0,0 +1,83 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.proxy.server;
++
++import static org.testng.Assert.assertEquals;
++import java.io.File;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Paths;
++import java.util.List;
++import java.util.stream.Collectors;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++public class ProxyServiceStarterMetadataStoreUrlTest {
++
++    private static final String CONF_METADATA_STORE_URL = "zk:localhost:2181";
++
++    private File confFile;
++
++    @BeforeMethod
++    public void setup() throws Exception {
++        List<String> lines = Files.readAllLines(Paths.get("./src/test/resources/proxy.conf"), StandardCharsets.UTF_8)
++                .stream()
++                .map(line -> {
++                    if (line.startsWith("metadataStoreUrl=")) {
++                        return "metadataStoreUrl=" + CONF_METADATA_STORE_URL;
++                    } else if (line.startsWith("zookeeperServers=")) {
++                        return "zookeeperServers=";
++                    }
++                    return line;
++                })
++                .collect(Collectors.toList());
++        confFile = File.createTempFile("proxy-metadata-store-url", ".conf");
++        Files.write(confFile.toPath(), lines, StandardCharsets.UTF_8);
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void cleanup() {
++        if (confFile != null) {
++            confFile.delete();
++        }
++    }
++
++    @Test
++    public void testMetadataStoreUrlFromConfigFileIsKept() throws Exception {
++        ProxyServiceStarter starter = new ProxyServiceStarter(new String[]{"-c", confFile.getAbsolutePath()});
++        assertEquals(starter.getConfig().getMetadataStoreUrl(), CONF_METADATA_STORE_URL);
++    }
++
++    @Test
++    public void testMetadataStoreUrlFromCommandLineOverridesConfigFile() throws Exception {
++        String cliUrl = "zk:other-host:2181";
++        ProxyServiceStarter starter = new ProxyServiceStarter(
++                new String[]{"-c", confFile.getAbsolutePath(), "--metadata-store", cliUrl});
++        assertEquals(starter.getConfig().getMetadataStoreUrl(), cliUrl);
++    }
++
++    @Test
++    public void testZookeeperServersFromCommandLineOverridesConfigFile() throws Exception {
++        String cliUrl = "other-zk:2181";
++        ProxyServiceStarter starter = new ProxyServiceStarter(
++                new String[]{"-c", confFile.getAbsolutePath(), "--zookeeper-servers", cliUrl});
++        assertEquals(starter.getConfig().getMetadataStoreUrl(), cliUrl);
++    }
++}

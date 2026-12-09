@@ -1,0 +1,22 @@
+# HV-27: PulsarLedgerManager.readLedgerMetadata: stop after reporting missing ledger
+diff --git a/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManager.java b/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManager.java
+index fcb5ee2..563a4b8 100644
+--- a/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManager.java
++++ b/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/bookkeeper/PulsarLedgerManager.java
+@@ -161,6 +161,7 @@ public class PulsarLedgerManager implements LedgerManager {
+                             log.debug("No such ledger: {} at path {}", ledgerId, ledgerPath);
+                         }
+                         promise.completeExceptionally(new BKException.BKNoSuchLedgerExistsOnMetadataServerException());
++                        return;
+                     }
+ 
+                     Stat stat = optRes.get().getStat();
+@@ -250,7 +251,7 @@ public class PulsarLedgerManager implements LedgerManager {
+ 
+     private void handleDataNotification(Notification n) {
+         if (!n.getPath().startsWith(ledgerRootPath)
+-                || !ledgerPathRegex.matcher(n.getPath()).matches()) {
++                || !ledgerPathRegex.matcher(n.getPath()).find()) {
+             return;
+         }
+ 

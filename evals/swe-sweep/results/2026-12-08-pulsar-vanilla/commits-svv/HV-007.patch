@@ -1,0 +1,119 @@
+# HV-7: compare inbound bandwidth with previous inbound bandwidth in quota update
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/SimpleLoadManagerImpl.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/SimpleLoadManagerImpl.java
+index 4f7e37a..fb94414 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/SimpleLoadManagerImpl.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/loadbalance/impl/SimpleLoadManagerImpl.java
+@@ -584,7 +584,7 @@ public class SimpleLoadManagerImpl implements LoadManager, Consumer<Notification
+         if (!oldQuota.getDynamic() || (Math
+                 .abs(newQuota.getMsgRateIn() - oldQuota.getMsgRateIn()) < RESOURCE_QUOTA_MIN_MSGRATE_IN
+                 && Math.abs(newQuota.getMsgRateOut() - oldQuota.getMsgRateOut()) < RESOURCE_QUOTA_MIN_MSGRATE_OUT
+-                && Math.abs(newQuota.getBandwidthIn() - oldQuota.getBandwidthOut()) < RESOURCE_QUOTA_MIN_BANDWIDTH_IN
++                && Math.abs(newQuota.getBandwidthIn() - oldQuota.getBandwidthIn()) < RESOURCE_QUOTA_MIN_BANDWIDTH_IN
+                 && Math.abs(newQuota.getBandwidthOut() - oldQuota.getBandwidthOut()) < RESOURCE_QUOTA_MIN_BANDWIDTH_OUT
+                 && Math.abs(newQuota.getMemory() - oldQuota.getMemory()) < RESOURCE_QUOTA_MIN_MEMORY)) {
+             needUpdate = false;
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/SimpleLoadManagerImplQuotaUpdateTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/SimpleLoadManagerImplQuotaUpdateTest.java
+new file mode 100644
+index 0000000..73cad5b
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/loadbalance/SimpleLoadManagerImplQuotaUpdateTest.java
+@@ -0,0 +1,99 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.loadbalance;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.never;
++import static org.mockito.Mockito.times;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import java.lang.reflect.Field;
++import java.lang.reflect.Method;
++import java.util.concurrent.CompletableFuture;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.broker.cache.BundlesQuotas;
++import org.apache.pulsar.broker.loadbalance.impl.SimpleLoadManagerImpl;
++import org.apache.pulsar.broker.service.BrokerService;
++import org.apache.pulsar.common.policies.data.ResourceQuota;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class SimpleLoadManagerImplQuotaUpdateTest {
++
++    private static final String BUNDLE = "tenant/ns/0x00000000_0xffffffff";
++
++    private BundlesQuotas bundlesQuotas;
++    private SimpleLoadManagerImpl loadManager;
++    private Method compareAndWriteQuota;
++
++    @BeforeMethod
++    public void setup() throws Exception {
++        PulsarService pulsar = mock(PulsarService.class);
++        BrokerService brokerService = mock(BrokerService.class);
++        bundlesQuotas = mock(BundlesQuotas.class);
++        when(pulsar.getBrokerService()).thenReturn(brokerService);
++        doReturn(bundlesQuotas).when(brokerService).getBundlesQuotas();
++        doReturn(CompletableFuture.completedFuture(null)).when(bundlesQuotas)
++                .setResourceQuota(anyString(), any(ResourceQuota.class));
++
++        loadManager = new SimpleLoadManagerImpl();
++        Field pulsarField = SimpleLoadManagerImpl.class.getDeclaredField("pulsar");
++        pulsarField.setAccessible(true);
++        pulsarField.set(loadManager, pulsar);
++
++        compareAndWriteQuota = SimpleLoadManagerImpl.class.getDeclaredMethod("compareAndWriteQuota",
++                String.class, ResourceQuota.class, ResourceQuota.class);
++        compareAndWriteQuota.setAccessible(true);
++    }
++
++    private static ResourceQuota quota(double bandwidthIn, double bandwidthOut) {
++        ResourceQuota q = new ResourceQuota();
++        q.setMsgRateIn(50);
++        q.setMsgRateOut(50);
++        q.setBandwidthIn(bandwidthIn);
++        q.setBandwidthOut(bandwidthOut);
++        q.setMemory(75);
++        q.setDynamic(true);
++        return q;
++    }
++
++    @Test
++    public void testBandwidthInChangeTriggersQuotaWrite() throws Exception {
++        ResourceQuota oldQuota = quota(50000, 200000);
++        ResourceQuota newQuota = quota(200000, 200000);
++
++        compareAndWriteQuota.invoke(loadManager, BUNDLE, oldQuota, newQuota);
++
++        verify(bundlesQuotas, times(1)).setResourceQuota(BUNDLE, newQuota);
++    }
++
++    @Test
++    public void testUnchangedQuotaDoesNotTriggerWrite() throws Exception {
++        ResourceQuota oldQuota = quota(100000, 500000);
++        ResourceQuota newQuota = quota(100000, 500000);
++
++        compareAndWriteQuota.invoke(loadManager, BUNDLE, oldQuota, newQuota);
++
++        verify(bundlesQuotas, never()).setResourceQuota(anyString(), any(ResourceQuota.class));
++    }
++}

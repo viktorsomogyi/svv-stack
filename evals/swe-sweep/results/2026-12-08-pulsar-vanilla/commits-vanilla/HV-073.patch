@@ -1,0 +1,13 @@
+# HV-73: ConsumerImpl.clearIncomingMessagesAndGetMessageNumber: release queued messages only once
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerImpl.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerImpl.java
+index b4ee5a2..4050922 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerImpl.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerImpl.java
+@@ -1855,7 +1855,6 @@ public class ConsumerImpl<T> extends ConsumerBase<T> implements ConnectionHandle
+ 
+     public int clearIncomingMessagesAndGetMessageNumber() {
+         int messagesNumber = incomingMessages.size();
+-        incomingMessages.forEach(Message::release);
+         clearIncomingMessages();
+         unAckedMessageTracker.clear();
+         return messagesNumber;

@@ -1,0 +1,87 @@
+# HV-17: UnAckedTopicMessageRedeliveryTracker: remove ack-timed-out messages of the topic
+# Shared with other commits (combined final diff): pulsar-client/src/test/java/org/apache/pulsar/client/impl/UnAckedTopicMessageRedeliveryTrackerRemoveTest.java [HV-16,HV-17]
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/UnAckedTopicMessageRedeliveryTracker.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/UnAckedTopicMessageRedeliveryTracker.java
+index e56b814..80dfbb9 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/UnAckedTopicMessageRedeliveryTracker.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/UnAckedTopicMessageRedeliveryTracker.java
+@@ -52,11 +52,11 @@ public class UnAckedTopicMessageRedeliveryTracker extends UnAckedMessageRedelive
+             }
+ 
+             Iterator<MessageId> iteratorAckTimeOut = ackTimeoutMessages.keySet().iterator();
+-            while (iterator.hasNext()) {
++            while (iteratorAckTimeOut.hasNext()) {
+                 MessageId messageId = iteratorAckTimeOut.next();
+                 if (messageId instanceof TopicMessageIdImpl
+                         && ((TopicMessageIdImpl) messageId).getTopicPartitionName().contains(topicName)) {
+-                    iterator.remove();
++                    iteratorAckTimeOut.remove();
+                     removed++;
+                 }
+             }
+diff --git a/pulsar-client/src/test/java/org/apache/pulsar/client/impl/UnAckedTopicMessageRedeliveryTrackerRemoveTest.java b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/UnAckedTopicMessageRedeliveryTrackerRemoveTest.java
+new file mode 100644
+index 0000000..47c0bdf
+--- /dev/null
++++ b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/UnAckedTopicMessageRedeliveryTrackerRemoveTest.java
+@@ -0,0 +1,61 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.impl;
++
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertTrue;
++import io.netty.util.HashedWheelTimer;
++import io.netty.util.Timer;
++import io.netty.util.concurrent.DefaultThreadFactory;
++import java.util.concurrent.TimeUnit;
++import org.apache.pulsar.client.impl.conf.ConsumerConfigurationData;
++import org.testng.annotations.Test;
++
++public class UnAckedTopicMessageRedeliveryTrackerRemoveTest {
++
++    @Test
++    public void testRemoveTopicMessagesRemovesAckTimedOutMessages() {
++        PulsarClientImpl client = mock(PulsarClientImpl.class);
++        Timer timer = new HashedWheelTimer(new DefaultThreadFactory("pulsar-timer", true),
++                1, TimeUnit.MILLISECONDS);
++        when(client.timer()).thenReturn(timer);
++        @SuppressWarnings("unchecked")
++        ConsumerBase<byte[]> consumer = mock(ConsumerBase.class);
++        ConsumerConfigurationData<?> conf = new ConsumerConfigurationData<>();
++        conf.setAckTimeoutMillis(1000000);
++        conf.setTickDurationMillis(100000);
++        UnAckedTopicMessageRedeliveryTracker tracker = new UnAckedTopicMessageRedeliveryTracker(client, consumer, conf);
++        tracker.close();
++
++        TopicMessageIdImpl mid1 = new TopicMessageIdImpl("persistent://public/default/t1-partition-0",
++                "persistent://public/default/t1", new MessageIdImpl(1L, 1L, 0));
++        TopicMessageIdImpl mid2 = new TopicMessageIdImpl("persistent://public/default/t2-partition-0",
++                "persistent://public/default/t2", new MessageIdImpl(1L, 2L, 0));
++        tracker.ackTimeoutMessages.put(mid1, System.currentTimeMillis());
++        tracker.ackTimeoutMessages.put(mid2, System.currentTimeMillis());
++        assertEquals(tracker.size(), 2);
++
++        assertEquals(tracker.removeTopicMessages("persistent://public/default/t1"), 1);
++        assertEquals(tracker.size(), 1);
++        assertTrue(tracker.ackTimeoutMessages.containsKey(mid2));
++        timer.stop();
++    }
++}

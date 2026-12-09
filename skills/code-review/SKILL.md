@@ -31,6 +31,9 @@ uses.
 - Logic bugs, off-by-one errors, wrong conditions.
 - Unhandled edge cases, null or undefined values, empty collections.
 - Missing, swallowed, or inconsistent error handling.
+- A fix that covers only some of the paths to the bad state, such as another
+  caller or entry point, a direct hand-off that skips the changed check, or a
+  sibling copy of the same logic.
 
 ### Consistency
 
@@ -56,6 +59,9 @@ uses.
 - Test coverage of the changes.
 - Existing tests that the change invalidates.
 - Obvious missing edge cases.
+- Tests that can pass or fail by chance: sleeps, races, unordered collections,
+  shared state, or timing margins of zero.
+- Tests placed apart from the class's existing tests without a reason.
 
 ## Step 3: Independent validation
 

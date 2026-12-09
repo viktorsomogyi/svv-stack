@@ -1,0 +1,108 @@
+# HV-53: give each message unpacked from a batch its own properties
+# Shared with other commits (combined final diff): pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java [HV-1,HV-44,HV-53]
+diff --git a/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java b/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java
+index dbdaffd..a188fe8 100644
+--- a/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java
++++ b/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/TopicsImpl.java
+@@ -1528,12 +1528,13 @@ public class TopicsImpl extends BaseResource implements Topics {
+             try {
+                 ByteBuf singleMessagePayload =
+                         Commands.deSerializeSingleMessageInBatch(buf, singleMessageMetadata, i, batchSize);
++                Map<String, String> msgProperties = new TreeMap<>(properties);
+                 if (singleMessageMetadata.getPropertiesCount() > 0) {
+                     for (KeyValue entry : singleMessageMetadata.getPropertiesList()) {
+-                        properties.put(entry.getKey(), entry.getValue());
++                        msgProperties.put(entry.getKey(), entry.getValue());
+                     }
+                 }
+-                MessageImpl message = new MessageImpl<>(topic, batchMsgId, properties, singleMessagePayload,
++                MessageImpl message = new MessageImpl<>(topic, batchMsgId, msgProperties, singleMessagePayload,
+                         Schema.BYTES, msgMetadataBuilder);
+                 if (brokerEntryMetadata != null) {
+                     message.setBrokerEntryMetadata(brokerEntryMetadata);
+diff --git a/pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/TopicsImplBatchPropertiesTest.java b/pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/TopicsImplBatchPropertiesTest.java
+new file mode 100644
+index 0000000..c979e5c
+--- /dev/null
++++ b/pulsar-client-admin/src/test/java/org/apache/pulsar/client/admin/internal/TopicsImplBatchPropertiesTest.java
+@@ -0,0 +1,80 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.admin.internal;
++
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import java.lang.reflect.Method;
++import java.nio.charset.StandardCharsets;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++import javax.ws.rs.client.WebTarget;
++import org.apache.pulsar.client.api.Message;
++import org.apache.pulsar.common.api.proto.BrokerEntryMetadata;
++import org.apache.pulsar.common.api.proto.MessageMetadata;
++import org.apache.pulsar.common.api.proto.SingleMessageMetadata;
++import org.apache.pulsar.common.protocol.Commands;
++import org.testng.annotations.Test;
++
++public class TopicsImplBatchPropertiesTest {
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testEachBatchMessageHasOnlyItsOwnProperties() throws Exception {
++        ByteBuf batch = Unpooled.buffer();
++        for (int i = 0; i < 3; i++) {
++            SingleMessageMetadata smm = new SingleMessageMetadata();
++            smm.addProperty().setKey("idx").setValue("v" + i);
++            smm.addProperty().setKey("only" + i).setValue("x");
++            Commands.serializeSingleMessageInBatchWithPayload(smm,
++                    Unpooled.wrappedBuffer(("p" + i).getBytes(StandardCharsets.UTF_8)), batch);
++        }
++        byte[] data = new byte[batch.readableBytes()];
++        batch.readBytes(data);
++
++        Map<String, String> entryProps = new TreeMap<>();
++        entryProps.put("X-Pulsar-num-batch-message", "3");
++        MessageMetadata md = new MessageMetadata().setProducerName("p").setSequenceId(0).setPublishTime(1);
++
++        WebTarget web = mock(WebTarget.class);
++        when(web.path(anyString())).thenReturn(web);
++        TopicsImpl topics = new TopicsImpl(web, null, 1000);
++        Method m = TopicsImpl.class.getDeclaredMethod("getIndividualMsgsFromBatch", String.class, String.class,
++                byte[].class, Map.class, MessageMetadata.class, BrokerEntryMetadata.class);
++        m.setAccessible(true);
++        List<Message<byte[]>> msgs = (List<Message<byte[]>>) m.invoke(topics, "persistent://a/b/c", "1:2", data,
++                entryProps, md, null);
++
++        assertEquals(msgs.size(), 3);
++        for (int i = 0; i < 3; i++) {
++            Map<String, String> expected = new HashMap<>();
++            expected.put("X-Pulsar-num-batch-message", "3");
++            expected.put("idx", "v" + i);
++            expected.put("only" + i, "x");
++            assertEquals(new HashMap<>(msgs.get(i).getProperties()), expected);
++            assertEquals(new String(msgs.get(i).getData(), StandardCharsets.UTF_8), "p" + i);
++        }
++    }
++}

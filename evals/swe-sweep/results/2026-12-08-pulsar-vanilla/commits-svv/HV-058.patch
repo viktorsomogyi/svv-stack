@@ -1,0 +1,108 @@
+# HV-58: choose broker connection TLS type from brokerClientTlsEnabledWithKeyStore
+diff --git a/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java b/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java
+index 9edb16a..cd87fd1 100644
+--- a/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java
++++ b/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java
+@@ -100,7 +100,7 @@ public class DirectProxyHandler {
+         this.clientAuthMethod = proxyConnection.clientAuthMethod;
+         this.tlsEnabledWithBroker = service.getConfiguration().isTlsEnabledWithBroker();
+         this.tlsHostnameVerificationEnabled = service.getConfiguration().isTlsHostnameVerificationEnabled();
+-        this.tlsEnabledWithKeyStore = service.getConfiguration().isTlsEnabledWithKeyStore();
++        this.tlsEnabledWithKeyStore = service.getConfiguration().isBrokerClientTlsEnabledWithKeyStore();
+         this.onHandshakeCompleteAction = proxyConnection::cancelKeepAliveTask;
+         ProxyConfiguration config = service.getConfiguration();
+ 
+@@ -229,11 +229,11 @@ public class DirectProxyHandler {
+                     .addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+         } else {
+             if (inboundChannel.remoteAddress() instanceof InetSocketAddress
+-                    && outboundChannel.localAddress() instanceof InetSocketAddress) {
++                    && inboundChannel.localAddress() instanceof InetSocketAddress) {
+                 InetSocketAddress clientAddress = (InetSocketAddress) inboundChannel.remoteAddress();
+                 String sourceAddress = clientAddress.getAddress().getHostAddress();
+                 int sourcePort = clientAddress.getPort();
+-                InetSocketAddress proxyAddress = (InetSocketAddress) inboundChannel.remoteAddress();
++                InetSocketAddress proxyAddress = (InetSocketAddress) inboundChannel.localAddress();
+                 String destinationAddress = proxyAddress.getAddress().getHostAddress();
+                 int destinationPort = proxyAddress.getPort();
+                 HAProxyMessage msg = new HAProxyMessage(HAProxyProtocolVersion.V1, HAProxyCommand.PROXY,
+diff --git a/pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/DirectProxyHandlerBrokerTlsTest.java b/pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/DirectProxyHandlerBrokerTlsTest.java
+new file mode 100644
+index 0000000..f0b659f
+--- /dev/null
++++ b/pulsar-proxy/src/test/java/org/apache/pulsar/proxy/server/DirectProxyHandlerBrokerTlsTest.java
+@@ -0,0 +1,74 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.proxy.server;
++
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertNotNull;
++import static org.testng.Assert.assertNull;
++import io.netty.channel.ChannelHandlerContext;
++import io.netty.channel.embedded.EmbeddedChannel;
++import java.lang.reflect.Field;
++import org.testng.annotations.Test;
++
++public class DirectProxyHandlerBrokerTlsTest {
++
++    private static final String TRUST_STORE =
++            "./src/test/resources/authentication/keystoretls/client.truststore.jks";
++    private static final String TRUST_CERTS = "./src/test/resources/authentication/tls/cacert.pem";
++
++    private static Object field(DirectProxyHandler handler, String name) throws Exception {
++        Field f = DirectProxyHandler.class.getDeclaredField(name);
++        f.setAccessible(true);
++        return f.get(handler);
++    }
++
++    private static DirectProxyHandler createHandler(boolean brokerClientKeyStore, boolean proxyKeyStore) {
++        ProxyConfiguration config = new ProxyConfiguration();
++        config.setTlsEnabledWithBroker(true);
++        config.setBrokerClientTlsEnabledWithKeyStore(brokerClientKeyStore);
++        config.setTlsEnabledWithKeyStore(proxyKeyStore);
++        config.setBrokerClientTlsTrustStoreType("JKS");
++        config.setBrokerClientTlsTrustStore(brokerClientKeyStore ? TRUST_STORE : "");
++        config.setBrokerClientTlsTrustStorePassword("111111");
++        config.setBrokerClientTrustCertsFilePath(brokerClientKeyStore ? "" : TRUST_CERTS);
++
++        ProxyService service = mock(ProxyService.class);
++        when(service.getConfiguration()).thenReturn(config);
++        ChannelHandlerContext ctx = mock(ChannelHandlerContext.class);
++        when(ctx.channel()).thenReturn(new EmbeddedChannel());
++        ProxyConnection connection = mock(ProxyConnection.class);
++        when(connection.ctx()).thenReturn(ctx);
++        return new DirectProxyHandler(service, connection);
++    }
++
++    @Test
++    public void testBrokerClientKeyStoreUsedWhenProxyKeyStoreDisabled() throws Exception {
++        DirectProxyHandler handler = createHandler(true, false);
++        assertNotNull(field(handler, "clientSSLContextAutoRefreshBuilder"));
++        assertNull(field(handler, "clientSslCtxRefresher"));
++    }
++
++    @Test
++    public void testBrokerClientPemUsedWhenProxyKeyStoreEnabled() throws Exception {
++        DirectProxyHandler handler = createHandler(false, true);
++        assertNull(field(handler, "clientSSLContextAutoRefreshBuilder"));
++        assertNotNull(field(handler, "clientSslCtxRefresher"));
++    }
++}

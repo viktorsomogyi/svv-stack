@@ -1,0 +1,19 @@
+# HV-44: DirectProxyHandler: use proxy local address as HAProxy destination
+diff --git a/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java b/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java
+index 9edb16a..8f430ef 100644
+--- a/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java
++++ b/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/DirectProxyHandler.java
+@@ -229,11 +229,11 @@ public class DirectProxyHandler {
+                     .addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+         } else {
+             if (inboundChannel.remoteAddress() instanceof InetSocketAddress
+-                    && outboundChannel.localAddress() instanceof InetSocketAddress) {
++                    && inboundChannel.localAddress() instanceof InetSocketAddress) {
+                 InetSocketAddress clientAddress = (InetSocketAddress) inboundChannel.remoteAddress();
+                 String sourceAddress = clientAddress.getAddress().getHostAddress();
+                 int sourcePort = clientAddress.getPort();
+-                InetSocketAddress proxyAddress = (InetSocketAddress) inboundChannel.remoteAddress();
++                InetSocketAddress proxyAddress = (InetSocketAddress) inboundChannel.localAddress();
+                 String destinationAddress = proxyAddress.getAddress().getHostAddress();
+                 int destinationPort = proxyAddress.getPort();
+                 HAProxyMessage msg = new HAProxyMessage(HAProxyProtocolVersion.V1, HAProxyCommand.PROXY,

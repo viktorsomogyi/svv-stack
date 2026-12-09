@@ -1,0 +1,14 @@
+# HV-64: C++ Commands::newAck: check validation error against ValidationError enum
+diff --git a/pulsar-client-cpp/lib/Commands.cc b/pulsar-client-cpp/lib/Commands.cc
+index a860ab7..76f414f 100644
+--- a/pulsar-client-cpp/lib/Commands.cc
++++ b/pulsar-client-cpp/lib/Commands.cc
+@@ -380,7 +380,7 @@ SharedBuffer Commands::newAck(uint64_t consumerId, const MessageIdData& messageI
+     CommandAck* ack = cmd.mutable_ack();
+     ack->set_consumer_id(consumerId);
+     ack->set_ack_type(ackType);
+-    if (CommandAck_AckType_IsValid(validationError)) {
++    if (CommandAck_ValidationError_IsValid(validationError)) {
+         ack->set_validation_error((CommandAck_ValidationError)validationError);
+     }
+     *(ack->add_message_id()) = messageId;

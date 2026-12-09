@@ -1,0 +1,105 @@
+# HV-17: remove all occurrences in GrowablePriorityLongPairQueue.remove(long, long)
+# Shared with other commits (combined final diff): pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java [HV-17,HV-18], pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java [HV-17,HV-18]
+diff --git a/pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java b/pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java
+index 413711f..d934818 100644
+--- a/pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java
++++ b/pulsar-common/src/main/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueue.java
+@@ -170,13 +170,15 @@ public class GrowablePriorityLongPairQueue {
+     public synchronized boolean remove(long item1, long item2) {
+         boolean removed = false;
+ 
+-        int index = 0;
+-        for (int i = 0; i < this.size; i++) {
++        int i = 0;
++        while (i < this.size) {
++            int index = i * 2;
+             if (data[index] == item1 && data[index + 1] == item2) {
+                 removeAtWithoutLock(index);
+                 removed = true;
++            } else {
++                i++;
+             }
+-            index = index + 2;
+         }
+ 
+         return removed;
+@@ -209,7 +211,15 @@ public class GrowablePriorityLongPairQueue {
+             SIZE_UPDATER.decrementAndGet(this);
+             int lastIndex = this.size << 1;
+             swap(index, lastIndex);
+-            minHeapify(index, lastIndex - 2);
++            if (index > 0 && index < lastIndex && compare(index, parent(index)) < 0) {
++                int loc = index;
++                while (loc > 0 && compare(loc, parent(loc)) < 0) {
++                    swap(loc, parent(loc));
++                    loc = parent(loc);
++                }
++            } else {
++                minHeapify(index, lastIndex - 2);
++            }
+             return item;
+         } else {
+             return null;
+diff --git a/pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java b/pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java
+new file mode 100644
+index 0000000..f804c6f
+--- /dev/null
++++ b/pulsar-common/src/test/java/org/apache/pulsar/common/util/collections/GrowablePriorityLongPairQueueRemoveAllTest.java
+@@ -0,0 +1,57 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.common.util.collections;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertFalse;
++import static org.testng.Assert.assertTrue;
++import org.testng.annotations.Test;
++
++public class GrowablePriorityLongPairQueueRemoveAllTest {
++
++    @Test
++    public void testRemoveRemovesAllOccurrences() {
++        GrowablePriorityLongPairQueue queue = new GrowablePriorityLongPairQueue();
++        queue.add(1, 1);
++        queue.add(1, 1);
++        queue.add(1, 1);
++        queue.add(2, 2);
++        queue.add(3, 3);
++
++        assertTrue(queue.remove(1, 1));
++
++        assertFalse(queue.exists(1, 1));
++        assertEquals(queue.size(), 2);
++        assertTrue(queue.exists(2, 2));
++        assertTrue(queue.exists(3, 3));
++    }
++
++    @Test
++    public void testRemoveAllDuplicatesEmptiesQueue() {
++        GrowablePriorityLongPairQueue queue = new GrowablePriorityLongPairQueue();
++        queue.add(1, 1);
++        queue.add(1, 1);
++        queue.add(1, 1);
++
++        assertTrue(queue.remove(1, 1));
++
++        assertEquals(queue.size(), 0);
++        assertTrue(queue.isEmpty());
++    }
++}

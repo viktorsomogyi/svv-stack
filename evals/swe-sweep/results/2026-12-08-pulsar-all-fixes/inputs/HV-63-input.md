@@ -1,0 +1,5 @@
+# HV-63: end the cursor ledger open op when the open completes
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit 10a8b92 (review only `git diff 10a8b92...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-63): ManagedCursorImpl.recoverFromLedger called mbean.startCursorLedgerOpenOp() but endCursorLedgerOpenOp() was never called, so the pending cursorLedgerOpenOp gauge stayed elevated. Fix: call endCursorLedgerOpenOp() first thing in the asyncOpenLedger callback. Scope: that callback. New test class ManagedCursorLedgerOpenOpStatsTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

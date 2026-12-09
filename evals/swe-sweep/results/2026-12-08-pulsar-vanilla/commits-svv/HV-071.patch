@@ -1,0 +1,105 @@
+# HV-71: carry sink input schemaProperties through SinkConfigUtils conversions
+diff --git a/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/SinkConfigUtils.java b/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/SinkConfigUtils.java
+index 1d56761..8802e8b 100644
+--- a/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/SinkConfigUtils.java
++++ b/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/SinkConfigUtils.java
+@@ -148,6 +148,9 @@ public class SinkConfigUtils {
+                 if (spec.getCryptoConfig() != null) {
+                     bldr.setCryptoSpec(CryptoUtils.convert(spec.getCryptoConfig()));
+                 }
++                if (spec.getSchemaProperties() != null) {
++                    bldr.putAllSchemaProperties(spec.getSchemaProperties());
++                }
+                 bldr.putAllConsumerProperties(spec.getConsumerProperties());
+                 bldr.setPoolMessages(spec.isPoolMessages());
+                 sourceSpecBuilder.putInputSpecs(topic, bldr.build());
+@@ -281,6 +284,7 @@ public class SinkConfigUtils {
+                 consumerConfig.setCryptoConfig(CryptoUtils.convertFromSpec(input.getValue().getCryptoSpec()));
+             }
+             consumerConfig.setRegexPattern(input.getValue().getIsRegexPattern());
++            consumerConfig.setSchemaProperties(input.getValue().getSchemaPropertiesMap());
+             consumerConfig.setConsumerProperties(input.getValue().getConsumerPropertiesMap());
+             consumerConfig.setPoolMessages(input.getValue().getPoolMessages());
+             consumerConfigMap.put(input.getKey(), consumerConfig);
+@@ -588,6 +592,15 @@ public class SinkConfigUtils {
+         if (newConfig.getTimeoutMs() != null) {
+             mergedConfig.setTimeoutMs(newConfig.getTimeoutMs());
+         }
++        if (newConfig.getMaxMessageRetries() != null) {
++            mergedConfig.setMaxMessageRetries(newConfig.getMaxMessageRetries());
++        }
++        if (!StringUtils.isEmpty(newConfig.getDeadLetterTopic())) {
++            mergedConfig.setDeadLetterTopic(newConfig.getDeadLetterTopic());
++        }
++        if (newConfig.getNegativeAckRedeliveryDelayMs() != null) {
++            mergedConfig.setNegativeAckRedeliveryDelayMs(newConfig.getNegativeAckRedeliveryDelayMs());
++        }
+         if (newConfig.getCleanupSubscription() != null) {
+             mergedConfig.setCleanupSubscription(newConfig.getCleanupSubscription());
+         }
+diff --git a/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsSchemaPropertiesTest.java b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsSchemaPropertiesTest.java
+new file mode 100644
+index 0000000..ad17eb4
+--- /dev/null
++++ b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsSchemaPropertiesTest.java
+@@ -0,0 +1,60 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.utils;
++
++import static org.testng.Assert.assertEquals;
++import java.io.IOException;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.Map;
++import org.apache.pulsar.common.functions.ConsumerConfig;
++import org.apache.pulsar.common.functions.FunctionConfig;
++import org.apache.pulsar.common.io.SinkConfig;
++import org.apache.pulsar.functions.proto.Function;
++import org.testng.annotations.Test;
++
++public class SinkConfigUtilsSchemaPropertiesTest {
++
++    @Test
++    public void testSchemaPropertiesRoundTrip() throws IOException {
++        SinkConfig sinkConfig = new SinkConfig();
++        sinkConfig.setTenant("test-tenant");
++        sinkConfig.setNamespace("test-namespace");
++        sinkConfig.setName("test-sink");
++        sinkConfig.setParallelism(1);
++        sinkConfig.setArchive("DummyArchive.nar");
++        sinkConfig.setProcessingGuarantees(FunctionConfig.ProcessingGuarantees.ATLEAST_ONCE);
++        sinkConfig.setConfigs(new HashMap<>());
++        Map<String, String> schemaProperties = Collections.singletonMap("k", "v");
++        Map<String, ConsumerConfig> inputSpecs = new HashMap<>();
++        inputSpecs.put("in", ConsumerConfig.builder()
++                .schemaType("avro")
++                .schemaProperties(schemaProperties)
++                .build());
++        sinkConfig.setInputSpecs(inputSpecs);
++
++        Function.FunctionDetails functionDetails =
++                SinkConfigUtils.convert(sinkConfig, new SinkConfigUtils.ExtractedSinkDetails(null, null));
++        assertEquals(functionDetails.getSource().getInputSpecsMap().get("in").getSchemaPropertiesMap(),
++                schemaProperties);
++
++        SinkConfig converted = SinkConfigUtils.convertFromDetails(functionDetails);
++        assertEquals(converted.getInputSpecs().get("in").getSchemaProperties(), schemaProperties);
++    }
++}

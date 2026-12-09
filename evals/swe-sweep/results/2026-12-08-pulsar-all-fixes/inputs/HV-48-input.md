@@ -1,0 +1,5 @@
+# HV-48: recover batch index acks persisted in the cursor metadata
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit 9b6d196 (review only `git diff 9b6d196...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-48): managed-ledger ManagedCursorImpl.recover(), metadata-store branch (cursorsLedgerId == -1), didn't restore batchedEntryDeletionIndexInfo although persistPositionMetaStore writes it and the ledger recovery path restores it; partially acked batches were redelivered after a graceful reload. Fix: same guarded recoverBatchDeletedIndexes call as the ledger path. Scope: recover() only. New test class ManagedCursorBatchIndexMetadataRecoveryTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

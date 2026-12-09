@@ -1,0 +1,16 @@
+# The cheaper Sonnet role setup. Use it with SVV_ROLES=evals/swe-sweep/roles-sonnet.toml.
+# run.sh applies it over ~/.config/svv-stack/models.toml in the sandbox's copy.
+#
+# The choices trade some quality for cost. A 12-minute trial with Opus on every role but
+# explore spent about $44, mostly in Opus hunters.
+
+[roles]
+# High-risk hunters. The default, Fable, isn't on the Aiven AI Gateway.
+investigate = "claude-sonnet-5-5 high"
+# Reproducing tests, fixes, and review-round fixes. Risky fixes run one step higher.
+implement = "claude-sonnet-5-5 medium"
+# Review rounds. An Opus verify subagent still validates every finding, so review
+# and verify run on different models.
+review = "claude-sonnet-5-5 high"
+# comment-sicko's comment stripping. The tests rerun after it changes code.
+cleanup = "claude-haiku-5-5 high"

@@ -1,0 +1,84 @@
+HV-1	6 files (3 shared)	notify ledger metadata listeners on ledger path changes
+HV-2	2 files (1 shared)	interpret backlog quota time limit in seconds for non-precise eviction
+HV-3	2 files (0 shared)	initialize RocksDB sequential id key instead of resetting instance id
+HV-4	2 files (0 shared)	honor __jsr310ConversionEnabled in SchemaDefinitionBuilder.withProperties
+HV-5	2 files (0 shared)	register timestamp-micros conversion when JSR310 conversion is enabled
+HV-6	2 files (1 shared)	report delivered message count in namespace proxy stats
+HV-7	2 files (0 shared)	compare inbound bandwidth with previous inbound bandwidth in quota update
+HV-8	3 files (1 shared)	recalculate proxy connection and topic stats periodically
+HV-9	2 files (0 shared)	emit valid Prometheus labels for system metrics with a cluster label
+HV-10	2 files (0 shared)	return the updated value when MetadataCache retries after a bad version
+HV-11	2 files (0 shared)	reject reader key hash range end of 65536
+HV-12	2 files (0 shared)	reject unknown min_available failover policy params
+HV-13	1 files (0 shared)	use the proxy address as destination of the generated PROXY header
+HV-14	2 files (0 shared)	treat MetadataStoreCacheLoader operation timeout as milliseconds
+HV-15	2 files (1 shared)	honor jittered maximum rollover time when checking if ledger is full
+HV-16	1 files (0 shared)	add moved bundle load to least loaded broker in DeviationShedder
+HV-17	2 files (2 shared)	remove all occurrences in GrowablePriorityLongPairQueue.remove(long, long)
+HV-18	3 files (2 shared)	restore heap order after removing a non-root element in GrowablePriorityLongPairQueue
+HV-19	4 files (2 shared)	reject NAR entries that resolve outside the extraction directory
+HV-20	4 files (2 shared)	abort the transaction when commit fails because an op failed
+HV-21	4 files (2 shared)	download the package by URL when updating a function from a package URL
+HV-22	3 files (2 shared)	keep the offload info of the last ledger when reopening a managed ledger
+HV-23	2 files (0 shared)	open function state tables in the request's state namespace
+HV-24	2 files (0 shared)	register the namespace with the new resource group when it is switched
+HV-25	2 files (0 shared)	fix NPEs with thread-local publish producers in ContextImpl
+HV-26	2 files (1 shared)	forward onFilter to NAR-loaded broker interceptors
+HV-27	1 files (1 shared)	keep outputSchemaType from the function config file when -st is not given
+HV-28	1 files (0 shared)	keep maxMessageRetries from the sink config file when --max-redeliver-count is not given
+HV-29	2 files (1 shared)	use the resolved sink archive to detect package URLs in sinks create/update
+HV-30	2 files (1 shared)	support py and go package URLs in functions update
+HV-31	3 files (2 shared)	keep forwardSourceMessageProperty from the function config file
+HV-32	2 files (1 shared)	check every line for the PEM header when loading a private key
+HV-33	2 files (0 shared)	honor the managedLedgerDataReadPriority broker setting for offload policies
+HV-34	2 files (0 shared)	use the metadata store operation timeout for namespace policy authorization
+HV-35	2 files (1 shared)	use one hour in milliseconds as the offload retry backoff cap
+HV-36	2 files (1 shared)	return the permits of messages cleared on transaction abort
+HV-37	2 files (0 shared)	initialize the topics client in persistent stats
+HV-38	2 files (0 shared)	release entries the streaming entry reader drops
+HV-39	6 files (0 shared)	load every certificate of PEM files for auto-refresh TLS
+HV-40	3 files (1 shared)	use the default trust store for a blank auto-refresh trust path
+HV-41	6 files (0 shared)	report sink and source exception counts in the instance status
+HV-42	5 files (3 shared)	call the backlog-quota-check endpoint from the admin client
+HV-43	3 files (2 shared)	release the pending write op of rejected transactional publishes
+HV-44	3 files (2 shared)	keep the cursor heap ordered when removing a cursor
+HV-45	2 files (2 shared)	drop transactional messages that fail the publish checks
+HV-46	2 files (1 shared)	stop function runtime options from mutating the worker defaults
+HV-47	1 files (0 shared)	read the requested scope when setting max unacked messages per consumer
+HV-48	2 files (0 shared)	recover batch index acks persisted in the cursor metadata
+HV-49	2 files (0 shared)	keep metadataStoreUrl from the config file when no CLI flag is given
+HV-50	2 files (1 shared)	balance the topic usage count when a subscribe fails
+HV-51	2 files (0 shared)	propagate produced partition stats failures in transaction metadata
+HV-52	2 files (1 shared)	respond to forced tenant deletion only once it completes
+HV-53	2 files (1 shared)	give each message unpacked from a batch its own properties
+HV-54	4 files (2 shared)	use the default image when no image is configured for the runtime
+HV-55	1 files (0 shared)	apply retry and dead letter settings on sink update
+HV-56	2 files (1 shared)	apply the function batchBuilder setting to its producer
+HV-57	1 files (0 shared)	keep input consumer properties when converting function details back
+HV-58	2 files (0 shared)	choose broker connection TLS type from brokerClientTlsEnabledWithKeyStore
+HV-60	2 files (1 shared)	return the customized StatefulSet from createStatefulSet
+HV-61	2 files (1 shared)	fail transaction commits on a closed pending ack handle
+HV-62	3 files (2 shared)	report dropped messages, not drop events, in producer msgDropRate
+HV-63	1 files (0 shared)	end the cursor ledger open op when the open completes
+HV-65	2 files (1 shared)	return 422 for invalid schema data on schema upload
+HV-66	2 files (1 shared)	delete from metadata when a pending open fails in asyncDelete
+HV-67	2 files (1 shared)	fail managed ledger deletion when a cursor ledger delete fails
+HV-68	1 files (0 shared)	delete the pending ack ledger of subscriptions with encoded names
+HV-69	2 files (1 shared)	parse customSchemaInputs as ConsumerConfig JSON on function update
+HV-70	2 files (0 shared)	wait for subscription permission revocation before responding
+HV-71	2 files (0 shared)	carry sink input schemaProperties through SinkConfigUtils conversions
+HV-72	2 files (1 shared)	complete a read operation once when auto-skipping a non-recoverable ledger
+HV-73	3 files (1 shared)	read at most the requested number of entries from the compacted ledger
+HV-74	2 files (1 shared)	stop getTenantAdmin after rejecting a non-super-user
+HV-75	2 files (1 shared)	convert KEY_VALUE schema payloads in compatibility and version lookups
+HV-76	2 files (0 shared)	honor the replicated flag when creating a subscription on a partitioned topic
+HV-77	2 files (1 shared)	stop function updates from mutating the existing config's input specs
+HV-78	3 files (2 shared)	don't fail an uninitialized read op when the read position is past the last ledger
+HV-79	2 files (0 shared)	report the topic-level message drop rate of non-persistent topics
+HV-80	2 files (1 shared)	keep the throttled connections gauge from going negative
+HV-81	2 files (1 shared)	release the buffer used to encode key/value schema data
+HV-82	4 files (1 shared)	release memory, permits and payload when an oversized batch is dropped
+HV-83	4 files (1 shared)	drop stale-epoch messages in multi-topic receiveAsync
+
+Unassigned files (1):
+  pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespaceSplitInvalidAlgorithmTest.java

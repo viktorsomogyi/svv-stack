@@ -1,0 +1,23 @@
+# HV-71: Go function instance metrics: use instance id for the instance_id label
+# Shared with other commits (combined final diff): pulsar-function-go/pf/instance.go [HV-60,HV-71]
+diff --git a/pulsar-function-go/pf/instance.go b/pulsar-function-go/pf/instance.go
+index def254b..cbb84bd 100644
+--- a/pulsar-function-go/pf/instance.go
++++ b/pulsar-function-go/pf/instance.go
+@@ -52,7 +52,7 @@ func (gi *goInstance) getMetricsLabels() []string {
+ 		gi.context.GetFuncTenant(),
+ 		gi.context.GetTenantAndNamespace(),
+ 		gi.context.GetFuncName(),
+-		gi.context.GetFuncID(),
++		strconv.Itoa(gi.context.GetInstanceID()),
+ 		gi.context.GetClusterName(),
+ 		gi.context.GetTenantAndNamespaceAndName(),
+ 	}
+@@ -177,7 +177,6 @@ CLOSE:
+ 
+ 			gi.stats.processTimeEnd()
+ 			gi.processResult(msgInput, output)
+-			gi.stats.incrTotalProcessedSuccessfully()
+ 		case <-idleTimer.C:
+ 			close(channel)
+ 			break CLOSE

@@ -1,0 +1,96 @@
+# HV-27: keep outputSchemaType from the function config file when -st is not given
+# Shared with other commits (combined final diff): pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java [HV-27,HV-31]
+diff --git a/pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java b/pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java
+new file mode 100644
+index 0000000..6a8f746
+--- /dev/null
++++ b/pulsar-client-tools-test/src/test/java/org/apache/pulsar/admin/cli/CmdFunctionsSchemaTypeConfigFileTest.java
+@@ -0,0 +1,88 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.admin.cli;
++
++import static org.mockito.Mockito.mock;
++import static org.testng.Assert.assertEquals;
++import com.beust.jcommander.JCommander;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++import org.apache.pulsar.admin.cli.CmdFunctions.FunctionDetailsCommand;
++import org.apache.pulsar.client.admin.PulsarAdmin;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.DataProvider;
++import org.testng.annotations.Test;
++
++
++public class CmdFunctionsSchemaTypeConfigFileTest {
++
++    private Path configFile;
++    private Path jarFile;
++
++    @BeforeMethod
++    public void setup() throws Exception {
++        configFile = Files.createTempFile("function-config", ".yaml");
++        Files.write(configFile, ("tenant: public\n"
++                + "namespace: default\n"
++                + "name: fn\n"
++                + "className: org.example.Fn\n"
++                + "inputs: [\"in\"]\n"
++                + "output: out\n"
++                + "outputSchemaType: avro\n").getBytes(StandardCharsets.UTF_8));
++        jarFile = Files.createTempFile("function", ".jar");
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void cleanup() throws Exception {
++        Files.deleteIfExists(configFile);
++        Files.deleteIfExists(jarFile);
++    }
++
++    @DataProvider(name = "commands")
++    public Object[][] commands() {
++        return new Object[][]{{"create"}, {"update"}};
++    }
++
++    private FunctionDetailsCommand process(String command, String... extraArgs) throws Exception {
++        PulsarAdmin admin = mock(PulsarAdmin.class);
++        CmdFunctions cmd = new CmdFunctions(() -> admin);
++        FunctionDetailsCommand details = "create".equals(command) ? cmd.getCreater() : cmd.getUpdater();
++        List<String> args = new ArrayList<>(Arrays.asList(
++                "--function-config-file", configFile.toString(), "--jar", jarFile.toString()));
++        args.addAll(Arrays.asList(extraArgs));
++        JCommander.newBuilder().addObject(details).build().parse(args.toArray(new String[0]));
++        details.processArguments();
++        return details;
++    }
++
++    @Test(dataProvider = "commands")
++    public void testOutputSchemaTypeFromConfigFileIsKept(String command) throws Exception {
++        assertEquals(process(command).getFunctionConfig().getOutputSchemaType(), "avro");
++    }
++
++    @Test(dataProvider = "commands")
++    public void testExplicitSchemaTypeOverridesConfigFile(String command) throws Exception {
++        assertEquals(process(command, "-st", "json").getFunctionConfig().getOutputSchemaType(), "json");
++    }
++}

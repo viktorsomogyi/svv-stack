@@ -1,0 +1,159 @@
+# HV-70: wait for subscription permission revocation before responding
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java
+index 4f589a5..9d2e521 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java
+@@ -744,12 +744,38 @@ public abstract class NamespacesBase extends AdminResource {
+         checkNotNull(subscriptionName, "SubscriptionName should not be null");
+         checkNotNull(role, "Role should not be null");
+ 
+-        AuthorizationService authService = pulsar().getBrokerService().getAuthorizationService();
+-        if (null != authService) {
+-            authService.revokeSubscriptionPermissionAsync(namespaceName, subscriptionName, role,
+-                    null/* additional auth-data json */);
+-        } else {
+-            throw new RestException(Status.NOT_IMPLEMENTED, "Authorization is not enabled");
++        try {
++            AuthorizationService authService = pulsar().getBrokerService().getAuthorizationService();
++            if (null != authService) {
++                authService.revokeSubscriptionPermissionAsync(namespaceName, subscriptionName, role,
++                        null/* additional auth-data json */).get();
++            } else {
++                throw new RestException(Status.NOT_IMPLEMENTED, "Authorization is not enabled");
++            }
++        } catch (InterruptedException e) {
++            log.error("[{}] Failed to revoke permissions on subscription {} for namespace {}", clientAppId(),
++                    subscriptionName, namespaceName, e);
++            throw new RestException(e);
++        } catch (ExecutionException e) {
++            if (e.getCause() instanceof IllegalArgumentException) {
++                log.warn("[{}] Failed to revoke permissions on subscription {} for namespace {}: "
++                        + "no permissions found for subscription", clientAppId(), subscriptionName, namespaceName);
++                throw new RestException(Status.NOT_FOUND, "Subscription permissions do not exist");
++            } else if (e.getCause() instanceof IllegalStateException
++                    || e.getCause() instanceof BadVersionException) {
++                log.warn("[{}] Failed to revoke permissions on subscription {} for namespace {}: "
++                        + "concurrent modification: {}", clientAppId(), subscriptionName, namespaceName,
++                        e.getCause().getMessage());
++                throw new RestException(Status.CONFLICT, "Concurrent modification");
++            } else if (e.getCause() instanceof NotFoundException) {
++                log.warn("[{}] Failed to revoke permissions on subscription {} for namespace {}: "
++                        + "namespace does not exist", clientAppId(), subscriptionName, namespaceName);
++                throw new RestException(Status.NOT_FOUND, "Namespace does not exist");
++            } else {
++                log.error("[{}] Failed to revoke permissions on subscription {} for namespace {}", clientAppId(),
++                        subscriptionName, namespaceName, e);
++                throw new RestException(e);
++            }
+         }
+     }
+ 
+@@ -1136,6 +1162,7 @@ public abstract class NamespacesBase extends AdminResource {
+             asyncResponse.resume(new RestException(Status.PRECONDITION_FAILED,
+                     "Unsupported namespace bundle split algorithm, supported algorithms are "
+                             + supportedNamespaceBundleSplitAlgorithms));
++            return;
+         }
+ 
+         NamespaceBundle nsBundle;
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespacesRevokeSubscriptionPermissionTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespacesRevokeSubscriptionPermissionTest.java
+new file mode 100644
+index 0000000..ab33050
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/NamespacesRevokeSubscriptionPermissionTest.java
+@@ -0,0 +1,95 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin;
++
++import static org.testng.Assert.assertEquals;
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.spy;
++import static org.testng.Assert.assertThrows;
++import com.google.common.collect.Sets;
++import java.util.Collections;
++import java.util.Map;
++import java.util.Set;
++import org.apache.commons.lang3.reflect.FieldUtils;
++import org.apache.pulsar.broker.authorization.AuthorizationService;
++import org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest;
++import org.apache.pulsar.client.admin.PulsarAdminException;
++import org.apache.pulsar.common.naming.NamespaceName;
++import org.apache.pulsar.common.util.FutureUtil;
++import org.apache.pulsar.metadata.api.MetadataStoreException.BadVersionException;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class NamespacesRevokeSubscriptionPermissionTest extends MockedPulsarServiceBaseTest {
++
++    private static final String NAMESPACE = "public/default";
++
++    @BeforeMethod
++    @Override
++    protected void setup() throws Exception {
++        super.internalSetup();
++        setupDefaultTenantAndNamespace();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    @Override
++    protected void cleanup() throws Exception {
++        super.internalCleanup();
++    }
++
++    @Test
++    public void testRevokeOnSubscriptionWithoutPermissionsFails() {
++        assertThrows(PulsarAdminException.NotFoundException.class,
++                () -> admin.namespaces().revokePermissionOnSubscription(NAMESPACE, "no-such-sub", "role-1"));
++    }
++
++    @Test
++    public void testRevokeIsAppliedBeforeReturning() throws Exception {
++        String subscription = "sub-1";
++        admin.namespaces().grantPermissionOnSubscription(NAMESPACE, subscription,
++                Sets.newHashSet("role-1", "role-2"));
++
++        admin.namespaces().revokePermissionOnSubscription(NAMESPACE, subscription, "role-1");
++
++        Map<String, Set<String>> permissions = admin.namespaces().getPermissionOnSubscription(NAMESPACE);
++        assertEquals(permissions.get(subscription), Collections.singleton("role-2"));
++    }
++
++    @Test
++    public void testRevokeOnNonExistentNamespaceFails() {
++        assertThrows(PulsarAdminException.NotFoundException.class,
++                () -> admin.namespaces().revokePermissionOnSubscription("public/no-such-ns", "sub-1", "role-1"));
++    }
++
++    @Test
++    public void testRevokeWithBadVersionReturnsConflict() throws Exception {
++        AuthorizationService authService = spy(pulsar.getBrokerService().getAuthorizationService());
++        doReturn(FutureUtil.failedFuture(new BadVersionException("bad version")))
++                .when(authService).revokeSubscriptionPermissionAsync(any(NamespaceName.class), anyString(),
++                        anyString(), any());
++        FieldUtils.writeField(pulsar.getBrokerService(), "authorizationService", authService, true);
++
++        assertThrows(PulsarAdminException.ConflictException.class,
++                () -> admin.namespaces().revokePermissionOnSubscription(NAMESPACE, "sub-1", "role-1"));
++    }
++}

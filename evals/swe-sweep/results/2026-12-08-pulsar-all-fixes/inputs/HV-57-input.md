@@ -1,0 +1,5 @@
+# HV-57: keep input consumer properties when converting function details back
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit 8f6630c (review only `git diff 8f6630c...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-57): FunctionConfigUtils.convertFromDetails didn't restore input ConsumerConfig.consumerProperties (convert stores them; SinkConfigUtils.convertFromDetails restores them), so function updates merging against the existing config erased them. Fix: setConsumerProperties(getConsumerPropertiesMap()) as in SinkConfigUtils. Scope: that loop. New test class FunctionConfigUtilsConsumerPropertiesTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

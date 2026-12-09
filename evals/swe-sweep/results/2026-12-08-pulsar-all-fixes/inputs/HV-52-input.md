@@ -1,0 +1,5 @@
+# HV-52: respond to forced tenant deletion only once it completes
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit f0cb225 (review only `git diff f0cb225...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-52): TenantsBase.internalDeleteTenantForcefully resumed the AsyncResponse with 204 right after starting the async internalDeleteTenant (which resumes itself), so clients saw success early and errors were lost; its namespace-deletion catch block also didn't return after resuming. Fix: remove the extra resume; add return. Scope: that method. New test class TenantsBaseForceDeleteTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

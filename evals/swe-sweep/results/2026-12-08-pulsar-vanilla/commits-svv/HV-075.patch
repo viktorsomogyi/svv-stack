@@ -1,0 +1,165 @@
+# HV-75: convert KEY_VALUE schema payloads in compatibility and version lookups
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java [HV-54,HV-65,HV-75]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java
+index 304b311..6283e1c 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java
+@@ -137,17 +137,12 @@ public class SchemasResourceBase extends AdminResource {
+ 
+         getSchemaCompatibilityStrategyAsync().thenAccept(schemaCompatibilityStrategy -> {
+             byte[] data;
+-            if (SchemaType.KEY_VALUE.name().equals(payload.getType())) {
+-                try {
+-                    data = DefaultImplementation.getDefaultImplementation()
+-                            .convertKeyValueDataStringToSchemaInfoSchema(payload.getSchema().getBytes(Charsets.UTF_8));
+-                } catch (IOException conversionError) {
+-                    log.error("[{}] Failed to post schema for topic {}", clientAppId(), topicName, conversionError);
+-                    response.resume(new RestException(conversionError));
+-                    return;
+-                }
+-            } else {
+-                data = payload.getSchema().getBytes(Charsets.UTF_8);
++            try {
++                data = getSchemaData(payload);
++            } catch (IOException conversionError) {
++                log.error("[{}] Failed to post schema for topic {}", clientAppId(), topicName, conversionError);
++                response.resume(new RestException(conversionError));
++                return;
+             }
+             pulsar().getSchemaRegistryService()
+                     .putSchemaIfAbsent(getSchemaId(),
+@@ -162,9 +157,9 @@ public class SchemasResourceBase extends AdminResource {
+                             response.resume(Response
+                                     .status(Response.Status.CONFLICT.getStatusCode(), error.getCause().getMessage())
+                                     .build());
+-                        } else if (error instanceof InvalidSchemaDataException) {
++                        } else if (error.getCause() instanceof InvalidSchemaDataException) {
+                             response.resume(Response.status(422, /* Unprocessable Entity */
+-                                    error.getMessage()).build());
++                                    error.getCause().getMessage()).build());
+                         } else {
+                             log.error("[{}] Failed to post schema for topic {}", clientAppId(), topicName, error);
+                             response.resume(new RestException(error));
+@@ -189,10 +184,18 @@ public class SchemasResourceBase extends AdminResource {
+         validateDestinationAndAdminOperation(authoritative);
+ 
+         String schemaId = getSchemaId();
++        byte[] data;
++        try {
++            data = getSchemaData(payload);
++        } catch (IOException conversionError) {
++            log.error("[{}] Failed to test compatibility for topic {}", clientAppId(), topicName, conversionError);
++            response.resume(new RestException(conversionError));
++            return;
++        }
+ 
+         getSchemaCompatibilityStrategyAsync().thenCompose(schemaCompatibilityStrategy -> pulsar()
+                         .getSchemaRegistryService().isCompatible(schemaId,
+-                                SchemaData.builder().data(payload.getSchema().getBytes(Charsets.UTF_8)).isDeleted(false)
++                                SchemaData.builder().data(data).isDeleted(false)
+                                         .timestamp(clock.millis()).type(SchemaType.valueOf(payload.getType()))
+                                         .user(defaultIfEmpty(clientAppId(), "")).props(payload.getProperties()).build(),
+                                 schemaCompatibilityStrategy)
+@@ -212,10 +215,18 @@ public class SchemasResourceBase extends AdminResource {
+         validateOwnershipAndOperation(authoritative, TopicOperation.GET_METADATA);
+ 
+         String schemaId = getSchemaId();
++        byte[] data;
++        try {
++            data = getSchemaData(payload);
++        } catch (IOException conversionError) {
++            log.error("[{}] Failed to get version by schema for topic {}", clientAppId(), topicName, conversionError);
++            response.resume(new RestException(conversionError));
++            return;
++        }
+ 
+         pulsar().getSchemaRegistryService()
+                 .findSchemaVersion(schemaId,
+-                        SchemaData.builder().data(payload.getSchema().getBytes(Charsets.UTF_8)).isDeleted(false)
++                        SchemaData.builder().data(data).isDeleted(false)
+                                 .timestamp(clock.millis()).type(SchemaType.valueOf(payload.getType()))
+                                 .user(defaultIfEmpty(clientAppId(), "")).props(payload.getProperties()).build())
+                 .thenAccept(version -> response.resume(Response.accepted()
+@@ -227,6 +238,14 @@ public class SchemasResourceBase extends AdminResource {
+                 });
+     }
+ 
++    private static byte[] getSchemaData(PostSchemaPayload payload) throws IOException {
++        if (SchemaType.KEY_VALUE.name().equals(payload.getType())) {
++            return DefaultImplementation.getDefaultImplementation()
++                    .convertKeyValueDataStringToSchemaInfoSchema(payload.getSchema().getBytes(Charsets.UTF_8));
++        }
++        return payload.getSchema().getBytes(Charsets.UTF_8);
++    }
++
+     @Override
+     protected String domain() {
+         return "persistent";
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceKeyValueTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceKeyValueTest.java
+new file mode 100644
+index 0000000..c946076
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/SchemasResourceKeyValueTest.java
+@@ -0,0 +1,62 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertTrue;
++import com.google.common.collect.Sets;
++import org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest;
++import org.apache.pulsar.client.api.Schema;
++import org.apache.pulsar.common.policies.data.ClusterData;
++import org.apache.pulsar.common.policies.data.TenantInfoImpl;
++import org.apache.pulsar.common.schema.SchemaInfo;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class SchemasResourceKeyValueTest extends MockedPulsarServiceBaseTest {
++
++    @BeforeMethod
++    @Override
++    public void setup() throws Exception {
++        super.internalSetup();
++        admin.clusters().createCluster("test", ClusterData.builder().serviceUrl(pulsar.getWebServiceAddress()).build());
++        admin.tenants().createTenant("kv-schema",
++                new TenantInfoImpl(Sets.newHashSet("role1"), Sets.newHashSet("test")));
++        admin.namespaces().createNamespace("kv-schema/ns", Sets.newHashSet("test"));
++    }
++
++    @AfterMethod(alwaysRun = true)
++    @Override
++    public void cleanup() throws Exception {
++        super.internalCleanup();
++    }
++
++    @Test
++    public void testCompatibilityAndGetVersionForKeyValueSchema() throws Exception {
++        String topic = "persistent://kv-schema/ns/topic";
++        SchemaInfo kvSchemaInfo = Schema.KeyValue(Schema.AVRO(AdminApiSchemaTest.Foo.class),
++                Schema.AVRO(AdminApiSchemaTest.Foo.class)).getSchemaInfo();
++        admin.schemas().createSchema(topic, kvSchemaInfo);
++
++        assertTrue(admin.schemas().testCompatibility(topic, kvSchemaInfo).isCompatibility());
++        assertEquals(admin.schemas().getVersionBySchema(topic, kvSchemaInfo), Long.valueOf(0));
++    }
++}

@@ -51,9 +51,39 @@ def ignore_tests(tests: Path, ids: list[str]) -> None:
     print(f"ignored {len(drop)} test(s); {len(base['passing'])} gate regressions")
 
 
+def add_commit_export(task: Path) -> None:
+    """Save every commit as its own patch file, and the svv-stack ledger, when
+    the agent phase ends.
+
+    Harbor removes the sandbox, and with it the repository's history, right after
+    the run. The task's own collect step keeps only the combined `model.patch`.
+    hunt-and-verify keeps its ledger under the repository's git directory, so it
+    goes with the sandbox too; a vanilla run has none.
+    """
+    config_path = task / "task.toml"
+    config = tomllib.loads(config_path.read_text())
+    repo = config["environment"]["workdir"]
+    out = "/logs/artifacts/commits"
+    ledger = "/logs/artifacts/svv-stack-ledger"
+    command = (
+        f"mkdir -p {out} && cd {repo} && "
+        f"git format-patch -q --zero-commit -o {out} baseline..HEAD && "
+        f"git log --reverse --format='%h %ad %s' --date=iso baseline..HEAD > {out}/INDEX.txt && "
+        f"d=$(git rev-parse --git-dir)/svv-stack; "
+        f"if [ -d \"$d\" ]; then mkdir -p {ledger} && cp -R \"$d\"/. {ledger}/; fi"
+    )
+    with config_path.open("a") as f:
+        f.write(f"\n# svv-stack eval: one patch file per commit, for auditing.\n[[verifier.collect]]\n"
+                f"command = {json.dumps(command)}\ntimeout_sec = 900\n")
+    print("commits and the svv-stack ledger are exported to artifacts/logs/artifacts/")
+
+
 def main() -> None:
-    task, env_file = Path(sys.argv[1]), Path(sys.argv[2])
-    env = tomllib.loads(env_file.read_text())
+    task = Path(sys.argv[1])
+    add_commit_export(task)
+    if len(sys.argv) < 3 or not sys.argv[2]:
+        return
+    env = tomllib.loads(Path(sys.argv[2]).read_text())
     tests = task / "tests"
     if env.get("surefire_excludes"):
         add_surefire_excludes(tests, env["surefire_excludes"])

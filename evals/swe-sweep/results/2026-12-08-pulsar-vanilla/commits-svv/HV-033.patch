@@ -1,0 +1,180 @@
+# HV-33: honor the managedLedgerDataReadPriority broker setting for offload policies
+diff --git a/pulsar-common/src/main/java/org/apache/pulsar/common/policies/data/OffloadPoliciesImpl.java b/pulsar-common/src/main/java/org/apache/pulsar/common/policies/data/OffloadPoliciesImpl.java
+index 7c2b742..f6444e5 100644
+--- a/pulsar-common/src/main/java/org/apache/pulsar/common/policies/data/OffloadPoliciesImpl.java
++++ b/pulsar-common/src/main/java/org/apache/pulsar/common/policies/data/OffloadPoliciesImpl.java
+@@ -74,6 +74,7 @@ public class OffloadPoliciesImpl implements Serializable, OffloadPolicies {
+     public static final String OFFLOAD_THRESHOLD_NAME_IN_CONF_FILE =
+             "managedLedgerOffloadAutoTriggerSizeThresholdBytes";
+     public static final String DELETION_LAG_NAME_IN_CONF_FILE = "managedLedgerOffloadDeletionLagMs";
++    public static final String DATA_READ_PRIORITY_NAME_IN_CONF_FILE = "managedLedgerDataReadPriority";
+     public static final OffloadedReadPriority DEFAULT_OFFLOADED_READ_PRIORITY =
+             OffloadedReadPriority.TIERED_STORAGE_FIRST;
+ 
+@@ -255,6 +256,16 @@ public class OffloadPoliciesImpl implements Serializable, OffloadPolicies {
+             setManagedLedgerOffloadDeletionLagInMillis(
+                     Long.parseLong(properties.getProperty(DELETION_LAG_NAME_IN_CONF_FILE)));
+         }
++
++        String dataReadPriority = getLegacyDataReadPriority(properties);
++        if (!properties.containsKey("managedLedgerOffloadedReadPriority") && dataReadPriority != null) {
++            try {
++                setManagedLedgerOffloadedReadPriority(OffloadedReadPriority.fromString(dataReadPriority));
++            } catch (IllegalArgumentException e) {
++                throw new IllegalArgumentException("Invalid value for " + DATA_READ_PRIORITY_NAME_IN_CONF_FILE
++                        + ": '" + dataReadPriority + "'", e);
++            }
++        }
+     }
+ 
+     public boolean driverSupported() {
+@@ -451,9 +462,10 @@ public class OffloadPoliciesImpl implements Serializable, OffloadPolicies {
+     /**
+      * Make configurations of the OffloadPolicies compatible with the config file.
+      *
+-     * <p>The names of the fields {@link OffloadPoliciesImpl#managedLedgerOffloadDeletionLagInMillis}
+-     * and {@link OffloadPoliciesImpl#managedLedgerOffloadThresholdInBytes} are not matched with
+-     * config file (broker.conf or standalone.conf).
++     * <p>The names of the fields {@link OffloadPoliciesImpl#managedLedgerOffloadDeletionLagInMillis},
++     * {@link OffloadPoliciesImpl#managedLedgerOffloadThresholdInBytes} and
++     * {@link OffloadPoliciesImpl#managedLedgerOffloadedReadPriority} (config key
++     * {@code managedLedgerDataReadPriority}) are not matched with config file (broker.conf or standalone.conf).
+      *
+      * @param properties broker configuration properties
+      * @param field filed
+@@ -467,12 +479,23 @@ public class OffloadPoliciesImpl implements Serializable, OffloadPolicies {
+         } else if (field.getName().equals("managedLedgerOffloadDeletionLagInMillis")) {
+             object = properties.getProperty("managedLedgerOffloadDeletionLagInMillis",
+                     properties.getProperty(DELETION_LAG_NAME_IN_CONF_FILE));
++        } else if (field.getName().equals("managedLedgerOffloadedReadPriority")) {
++            object = properties.getProperty("managedLedgerOffloadedReadPriority",
++                    getLegacyDataReadPriority(properties));
+         } else {
+             object = properties.get(field.getName());
+         }
+         return value((String) object, field);
+     }
+ 
++    private static String getLegacyDataReadPriority(Properties properties) {
++        String value = properties.getProperty(DATA_READ_PRIORITY_NAME_IN_CONF_FILE);
++        if (value == null || value.trim().isEmpty()) {
++            return null;
++        }
++        return value.trim();
++    }
++
+     public static class OffloadPoliciesImplBuilder implements OffloadPolicies.Builder {
+         private OffloadPoliciesImpl impl = new OffloadPoliciesImpl();
+ 
+diff --git a/pulsar-common/src/test/java/org/apache/pulsar/common/policies/data/OffloadPoliciesReadPriorityCompatibilityTest.java b/pulsar-common/src/test/java/org/apache/pulsar/common/policies/data/OffloadPoliciesReadPriorityCompatibilityTest.java
+new file mode 100644
+index 0000000..72df4cb
+--- /dev/null
++++ b/pulsar-common/src/test/java/org/apache/pulsar/common/policies/data/OffloadPoliciesReadPriorityCompatibilityTest.java
+@@ -0,0 +1,106 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.common.policies.data;
++
++import java.util.Properties;
++import org.testng.Assert;
++import org.testng.annotations.Test;
++
++public class OffloadPoliciesReadPriorityCompatibilityTest {
++
++    @Test
++    public void testCreateWithOldReadPriorityKey() {
++        Properties properties = new Properties();
++        properties.setProperty("managedLedgerOffloadDriver", "aws-s3");
++        properties.setProperty("managedLedgerDataReadPriority", "bookkeeper-first");
++
++        OffloadPoliciesImpl offloadPolicies = OffloadPoliciesImpl.create(properties);
++        Assert.assertEquals(offloadPolicies.getManagedLedgerOffloadedReadPriority(),
++                OffloadedReadPriority.BOOKKEEPER_FIRST);
++    }
++
++    @Test
++    public void testCreateNewReadPriorityKeyWins() {
++        Properties properties = new Properties();
++        properties.setProperty("managedLedgerOffloadDriver", "aws-s3");
++        properties.setProperty("managedLedgerOffloadedReadPriority", "tiered-storage-first");
++        properties.setProperty("managedLedgerDataReadPriority", "bookkeeper-first");
++
++        OffloadPoliciesImpl offloadPolicies = OffloadPoliciesImpl.create(properties);
++        Assert.assertEquals(offloadPolicies.getManagedLedgerOffloadedReadPriority(),
++                OffloadedReadPriority.TIERED_STORAGE_FIRST);
++    }
++
++    @Test
++    public void testMergeConfigurationWithOldReadPriorityKey() {
++        Properties properties = new Properties();
++        properties.setProperty("managedLedgerOffloadDriver", "aws-s3");
++        properties.setProperty("managedLedgerDataReadPriority", "bookkeeper-first");
++
++        OffloadPoliciesImpl offloadPolicies = OffloadPoliciesImpl.mergeConfiguration(null, null, properties);
++        Assert.assertNotNull(offloadPolicies);
++        Assert.assertEquals(offloadPolicies.getManagedLedgerOffloadedReadPriority(),
++                OffloadedReadPriority.BOOKKEEPER_FIRST);
++    }
++
++    @Test
++    public void testMergeConfigurationNewReadPriorityKeyWins() {
++        Properties properties = new Properties();
++        properties.setProperty("managedLedgerOffloadDriver", "aws-s3");
++        properties.setProperty("managedLedgerOffloadedReadPriority", "tiered-storage-first");
++        properties.setProperty("managedLedgerDataReadPriority", "bookkeeper-first");
++
++        OffloadPoliciesImpl offloadPolicies = OffloadPoliciesImpl.mergeConfiguration(null, null, properties);
++        Assert.assertNotNull(offloadPolicies);
++        Assert.assertEquals(offloadPolicies.getManagedLedgerOffloadedReadPriority(),
++                OffloadedReadPriority.TIERED_STORAGE_FIRST);
++    }
++
++    private static Properties propsWithOldKey(String value) {
++        Properties properties = new Properties();
++        properties.setProperty("managedLedgerOffloadDriver", "aws-s3");
++        properties.setProperty("managedLedgerDataReadPriority", value);
++        return properties;
++    }
++
++    @Test
++    public void testBlankOldReadPriorityKeyUsesDefault() {
++        OffloadPoliciesImpl offloadPolicies = OffloadPoliciesImpl.create(propsWithOldKey("  "));
++        Assert.assertEquals(offloadPolicies.getManagedLedgerOffloadedReadPriority(),
++                OffloadedReadPriority.TIERED_STORAGE_FIRST);
++    }
++
++    @Test
++    public void testOldReadPriorityKeyIsTrimmed() {
++        Assert.assertEquals(OffloadPoliciesImpl.create(propsWithOldKey("bookkeeper-first "))
++                .getManagedLedgerOffloadedReadPriority(), OffloadedReadPriority.BOOKKEEPER_FIRST);
++        Assert.assertEquals(OffloadPoliciesImpl.mergeConfiguration(null, null, propsWithOldKey("bookkeeper-first "))
++                .getManagedLedgerOffloadedReadPriority(), OffloadedReadPriority.BOOKKEEPER_FIRST);
++    }
++
++    @Test
++    public void testInvalidOldReadPriorityKeyNamesKey() {
++        try {
++            OffloadPoliciesImpl.create(propsWithOldKey("invalid"));
++            Assert.fail("expected IllegalArgumentException");
++        } catch (IllegalArgumentException e) {
++            Assert.assertTrue(e.getMessage().contains("managedLedgerDataReadPriority"), e.getMessage());
++        }
++    }
++}

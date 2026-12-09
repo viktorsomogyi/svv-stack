@@ -1,0 +1,92 @@
+# HV-24: register the namespace with the new resource group when it is switched
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceConfigListener.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceConfigListener.java
+index e0d62f1..013f02e 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceConfigListener.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceConfigListener.java
+@@ -115,6 +115,7 @@ public class ResourceGroupNamespaceConfigListener implements Consumer<Notificati
+             }
+             if (current != null && !policy.resource_group_name.equals(current.resourceGroupName)) {
+                 delete = true;
++                add = true;
+             }
+         }
+         try {
+@@ -127,8 +128,7 @@ public class ResourceGroupNamespaceConfigListener implements Consumer<Notificati
+                 rgService.registerNameSpace(policy.resource_group_name, ns);
+             }
+         } catch (PulsarAdminException e) {
+-            LOG.error("Failed to {} namespace {} with resource group {}",
+-                    delete ? "unregister" : "register", ns, policy.resource_group_name, e);
++            LOG.error("Failed to reconcile resource group of namespace {}", ns, e);
+         }
+     }
+ 
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceSwitchTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceSwitchTest.java
+new file mode 100644
+index 0000000..8e306d3
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/resourcegroup/ResourceGroupNamespaceSwitchTest.java
+@@ -0,0 +1,63 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.resourcegroup;
++
++import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
++import static org.mockito.Mockito.inOrder;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import java.lang.reflect.Field;
++import java.util.Collections;
++import java.util.concurrent.CompletableFuture;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.common.naming.NamespaceName;
++import org.apache.pulsar.common.policies.data.Policies;
++import org.mockito.InOrder;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class ResourceGroupNamespaceSwitchTest {
++
++    @Test
++    public void testSwitchNamespaceToAnotherResourceGroup() throws Exception {
++        PulsarService pulsar = mock(PulsarService.class, RETURNS_DEEP_STUBS);
++        when(pulsar.getPulsarResources().getTenantResources().listTenantsAsync())
++                .thenReturn(CompletableFuture.completedFuture(Collections.emptyList()));
++        ResourceGroupService rgService = mock(ResourceGroupService.class);
++
++        ResourceGroup rgA = mock(ResourceGroup.class);
++        Field nameField = ResourceGroup.class.getDeclaredField("resourceGroupName");
++        nameField.setAccessible(true);
++        nameField.set(rgA, "A");
++
++        NamespaceName ns = NamespaceName.get("tenant", "ns");
++        when(rgService.getNamespaceResourceGroup(ns)).thenReturn(rgA);
++
++        ResourceGroupNamespaceConfigListener listener =
++                new ResourceGroupNamespaceConfigListener(rgService, pulsar, null);
++
++        Policies policies = new Policies();
++        policies.resource_group_name = "B";
++        listener.reconcileNamespaceResourceGroup(ns, policies);
++
++        InOrder order = inOrder(rgService);
++        order.verify(rgService).unRegisterNameSpace("A", ns);
++        order.verify(rgService).registerNameSpace("B", ns);
++    }
++}

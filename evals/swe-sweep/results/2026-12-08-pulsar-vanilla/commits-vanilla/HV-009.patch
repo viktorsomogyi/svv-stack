@@ -1,0 +1,16 @@
+# HV-9: BrokerMonitor: put long-term rate and throughput in the columns matching the header
+diff --git a/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/BrokerMonitor.java b/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/BrokerMonitor.java
+index 7b56462..e4026c0 100644
+--- a/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/BrokerMonitor.java
++++ b/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/BrokerMonitor.java
+@@ -183,8 +183,8 @@ public class BrokerMonitor {
+ 
+                 rows[i][1] = numBundles;
+                 rows[i][2] = messageRate;
+-                rows[i][3] = messageThroughput;
+-                rows[i][4] = longTermMessageRate;
++                rows[i][3] = longTermMessageRate;
++                rows[i][4] = messageThroughput;
+                 rows[i][5] = maxUsage;
+ 
+                 totalBundles += numBundles;

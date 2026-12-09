@@ -1,0 +1,14 @@
+# HV-67: Python client subscribe: apply pattern_auto_discovery_period to the consumer configuration
+# Shared with other commits (combined final diff): pulsar-client-cpp/python/pulsar/__init__.py [HV-66,HV-67]
+diff --git a/pulsar-client-cpp/python/pulsar/__init__.py b/pulsar-client-cpp/python/pulsar/__init__.py
+index 3773702..0ddcdfe 100644
+--- a/pulsar-client-cpp/python/pulsar/__init__.py
++++ b/pulsar-client-cpp/python/pulsar/__init__.py
+@@ -730,6 +730,7 @@ class Client:
+ 
+         conf.negative_ack_redelivery_delay_ms(negative_ack_redelivery_delay_ms)
+         conf.broker_consumer_stats_cache_time_ms(broker_consumer_stats_cache_time_ms)
++        conf.pattern_auto_discovery_period(pattern_auto_discovery_period)
+         if properties:
+             for k, v in properties.items():
+                 conf.property(k, v)

@@ -1,0 +1,247 @@
+# HV-82: release memory, permits and payload when an oversized batch is dropped
+# Shared with other commits (combined final diff): pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java [HV-81,HV-82]
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageContainerImpl.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageContainerImpl.java
+index afd3f80..a0a60f5 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageContainerImpl.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageContainerImpl.java
+@@ -185,6 +185,10 @@ class BatchMessageContainerImpl extends AbstractBatchMessageContainer {
+     public OpSendMsg createOpSendMsg() throws IOException {
+         ByteBuf encryptedPayload = producer.encryptMessage(messageMetadata, getCompressedBatchMetadataAndPayload());
+         if (encryptedPayload.readableBytes() > ClientCnx.getMaxMessageSize()) {
++            encryptedPayload.release();
++            producer.semaphoreRelease(numMessagesInBatch);
++            producer.client.getMemoryLimitController().releaseMemory(
++                    messages.stream().mapToLong(MessageImpl::getUncompressedSize).sum());
+             discard(new PulsarClientException.InvalidMessageException(
+                     "Message size is bigger than " + ClientCnx.getMaxMessageSize() + " bytes"));
+             return null;
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageKeyBasedContainer.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageKeyBasedContainer.java
+index 7614728..1ebbf44 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageKeyBasedContainer.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/BatchMessageKeyBasedContainer.java
+@@ -119,6 +119,13 @@ class BatchMessageKeyBasedContainer extends AbstractBatchMessageContainer {
+         ByteBuf encryptedPayload = producer.encryptMessage(keyedBatch.messageMetadata,
+                 keyedBatch.getCompressedBatchMetadataAndPayload());
+         if (encryptedPayload.readableBytes() > ClientCnx.getMaxMessageSize()) {
++            encryptedPayload.release();
++            producer.semaphoreRelease(keyedBatch.messages.size());
++            producer.client.getMemoryLimitController().releaseMemory(
++                    keyedBatch.messages.stream().mapToLong(MessageImpl::getUncompressedSize).sum());
++            numMessagesInBatch -= keyedBatch.messages.size();
++            currentBatchSizeBytes -= keyedBatch.messages.stream()
++                    .mapToLong(MessageImpl::getUncompressedSize).sum();
+             keyedBatch.discard(new PulsarClientException.InvalidMessageException(
+                     "Message size is bigger than " + ClientCnx.getMaxMessageSize() + " bytes"));
+             return null;
+diff --git a/pulsar-client/src/test/java/org/apache/pulsar/client/impl/ProducerImplOversizeBatchReleaseTest.java b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/ProducerImplOversizeBatchReleaseTest.java
+new file mode 100644
+index 0000000..ccd1bbd
+--- /dev/null
++++ b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/ProducerImplOversizeBatchReleaseTest.java
+@@ -0,0 +1,187 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.impl;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertFalse;
++import static org.testng.Assert.assertTrue;
++import static org.testng.Assert.fail;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Optional;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ExecutionException;
++import java.util.concurrent.Semaphore;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicInteger;
++import org.apache.pulsar.client.api.BatcherBuilder;
++import org.apache.pulsar.client.api.MessageId;
++import org.apache.pulsar.client.api.PulsarClientException;
++import org.apache.pulsar.client.api.Schema;
++import org.apache.pulsar.client.impl.conf.ClientConfigurationData;
++import org.apache.pulsar.client.impl.conf.ProducerConfigurationData;
++import org.apache.pulsar.common.api.proto.MessageMetadata;
++import org.mockito.Mockito;
++import org.powermock.reflect.Whitebox;
++import org.testng.annotations.DataProvider;
++import org.testng.annotations.Test;
++
++public class ProducerImplOversizeBatchReleaseTest {
++
++    private static final int MAX_PENDING_MESSAGES = 10;
++
++    @DataProvider(name = "batcherBuilders")
++    public Object[][] batcherBuilders() {
++        return new Object[][] {{BatcherBuilder.DEFAULT}, {BatcherBuilder.KEY_BASED}};
++    }
++
++    @Test(dataProvider = "batcherBuilders")
++    public void testOversizeBatchReleasesResources(BatcherBuilder batcherBuilder) throws Exception {
++        MemoryLimitController memoryLimitController = new MemoryLimitController(64 * 1024 * 1024);
++        PulsarClientImpl client = mock(PulsarClientImpl.class, Mockito.RETURNS_DEEP_STUBS);
++        when(client.getConfiguration()).thenReturn(new ClientConfigurationData());
++        when(client.getMemoryLimitController()).thenReturn(memoryLimitController);
++        when(client.getConnection(any())).thenReturn(new CompletableFuture<>());
++
++        ProducerConfigurationData conf = new ProducerConfigurationData();
++        conf.setTopicName("persistent://public/default/oversize-batch");
++        conf.setBatchingEnabled(true);
++        conf.setBatcherBuilder(batcherBuilder);
++        conf.setBatchingMaxPublishDelayMicros(TimeUnit.HOURS.toMicros(1));
++        conf.setMaxPendingMessages(MAX_PENDING_MESSAGES);
++        conf.setBlockIfQueueFull(false);
++        conf.setSendTimeoutMs(0);
++
++        List<ByteBuf> payloads = new ArrayList<>();
++        ProducerImpl<byte[]> producer = new ProducerImpl<byte[]>(client, conf.getTopicName(), conf,
++                new CompletableFuture<>(), -1, Schema.BYTES, null, Optional.of("oversize-batch-producer")) {
++            @Override
++            protected ByteBuf encryptMessage(MessageMetadata msgMetadata, ByteBuf compressedPayload)
++                    throws PulsarClientException {
++                ByteBuf payload = super.encryptMessage(msgMetadata, compressedPayload);
++                payloads.add(payload);
++                return payload;
++            }
++        };
++        producer.setState(HandlerState.State.Connecting);
++        Semaphore semaphore = Whitebox.<Optional<Semaphore>>getInternalState(producer, "semaphore").get();
++
++        for (int i = 0; i < MAX_PENDING_MESSAGES + 1; i++) {
++            CompletableFuture<MessageId> future = producer.newMessage().key("key")
++                    .value(new byte[ClientCnx.getMaxMessageSize() + 1]).sendAsync();
++            producer.flushAsync();
++            try {
++                future.get(10, TimeUnit.SECONDS);
++                fail("The oversize batch should fail");
++            } catch (ExecutionException e) {
++                assertTrue(e.getCause() instanceof PulsarClientException.InvalidMessageException, e.toString());
++            }
++            assertEquals(memoryLimitController.currentUsage(), 0);
++            assertEquals(semaphore.availablePermits(), MAX_PENDING_MESSAGES);
++        }
++
++        assertEquals(payloads.size(), MAX_PENDING_MESSAGES + 1);
++        for (ByteBuf payload : payloads) {
++            assertEquals(payload.refCnt(), 0);
++        }
++    }
++
++    @DataProvider(name = "failSecondBatch")
++    public Object[][] failSecondBatch() {
++        return new Object[][] {{false}, {true}};
++    }
++
++    @Test(dataProvider = "failSecondBatch")
++    public void testOversizeKeyedBatchReleasedOnceWithOtherKeyedBatch(boolean failSecondBatch) throws Exception {
++        MemoryLimitController memoryLimitController = new MemoryLimitController(64 * 1024 * 1024);
++        PulsarClientImpl client = mock(PulsarClientImpl.class, Mockito.RETURNS_DEEP_STUBS);
++        when(client.getConfiguration()).thenReturn(new ClientConfigurationData());
++        when(client.getMemoryLimitController()).thenReturn(memoryLimitController);
++        when(client.getConnection(any())).thenReturn(new CompletableFuture<>());
++
++        ProducerConfigurationData conf = new ProducerConfigurationData();
++        conf.setTopicName("persistent://public/default/oversize-keyed-batch");
++        conf.setBatchingEnabled(true);
++        conf.setBatcherBuilder(BatcherBuilder.KEY_BASED);
++        conf.setBatchingMaxPublishDelayMicros(TimeUnit.HOURS.toMicros(1));
++        conf.setMaxPendingMessages(MAX_PENDING_MESSAGES);
++        conf.setBlockIfQueueFull(false);
++        conf.setSendTimeoutMs(0);
++
++        AtomicInteger encryptCalls = new AtomicInteger();
++        List<ByteBuf> payloads = new ArrayList<>();
++        ProducerImpl<byte[]> producer = new ProducerImpl<byte[]>(client, conf.getTopicName(), conf,
++                new CompletableFuture<>(), -1, Schema.BYTES, null, Optional.of("oversize-keyed-batch-producer")) {
++            @Override
++            protected ByteBuf encryptMessage(MessageMetadata msgMetadata, ByteBuf compressedPayload)
++                    throws PulsarClientException {
++                int call = encryptCalls.incrementAndGet();
++                if (call == 2 && failSecondBatch) {
++                    compressedPayload.release();
++                    throw new PulsarClientException.CryptoException("encryption failed");
++                }
++                ByteBuf payload = super.encryptMessage(msgMetadata, compressedPayload);
++                if (call == 1) {
++                    payload.release();
++                    payload = Unpooled.buffer(ClientCnx.getMaxMessageSize() + 1)
++                            .writerIndex(ClientCnx.getMaxMessageSize() + 1);
++                }
++                payloads.add(payload);
++                return payload;
++            }
++        };
++        producer.setState(HandlerState.State.Connecting);
++        Semaphore semaphore = Whitebox.<Optional<Semaphore>>getInternalState(producer, "semaphore").get();
++
++        byte[] value = new byte[10];
++        CompletableFuture<MessageId> oversizeFuture = producer.newMessage().key("oversize").value(value).sendAsync();
++        CompletableFuture<MessageId> otherFuture = producer.newMessage().key("other").value(value).sendAsync();
++        assertEquals(semaphore.availablePermits(), MAX_PENDING_MESSAGES - 2);
++        assertEquals(memoryLimitController.currentUsage(), 2L * value.length);
++
++        producer.flushAsync();
++
++        try {
++            oversizeFuture.get(10, TimeUnit.SECONDS);
++            fail("The oversize batch should fail");
++        } catch (ExecutionException e) {
++            assertTrue(e.getCause() instanceof PulsarClientException.InvalidMessageException, e.toString());
++        }
++        assertEquals(encryptCalls.get(), 2);
++        assertEquals(payloads.get(0).refCnt(), 0);
++        assertFalse(Whitebox.<Boolean>getInternalState(producer, "errorState"));
++        if (failSecondBatch) {
++            assertEquals(semaphore.availablePermits(), MAX_PENDING_MESSAGES);
++            BatchMessageContainerBase container =
++                    Whitebox.getInternalState(producer, "batchMessageContainer");
++            assertEquals(container.getNumMessagesInBatch(), 1);
++            assertEquals(container.getCurrentBatchSize(), value.length);
++        } else {
++            assertFalse(otherFuture.isDone());
++            assertEquals(producer.getPendingQueueSize(), 1);
++            assertEquals(semaphore.availablePermits(), MAX_PENDING_MESSAGES - 1);
++            assertEquals(memoryLimitController.currentUsage(), value.length);
++        }
++    }
++}
+diff --git a/pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java b/pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java
+index b9a1940..b1414d9 100644
+--- a/pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java
++++ b/pulsar-common/src/main/java/org/apache/pulsar/client/impl/schema/SchemaUtils.java
+@@ -368,8 +368,12 @@ public final class SchemaUtils {
+         byte[] schema = new byte[dataLength];
+         //record the key value schema respective length
+         ByteBuf byteBuf = ByteBufAllocator.DEFAULT.heapBuffer(dataLength);
+-        byteBuf.writeInt(keyBytes.length).writeBytes(keyBytes).writeInt(valueBytes.length).writeBytes(valueBytes);
+-        byteBuf.readBytes(schema);
++        try {
++            byteBuf.writeInt(keyBytes.length).writeBytes(keyBytes).writeInt(valueBytes.length).writeBytes(valueBytes);
++            byteBuf.readBytes(schema);
++        } finally {
++            byteBuf.release();
++        }
+         return schema;
+     }
+ 

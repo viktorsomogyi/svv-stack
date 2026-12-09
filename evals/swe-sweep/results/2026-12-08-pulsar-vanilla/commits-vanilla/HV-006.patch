@@ -1,0 +1,61 @@
+# HV-6: InMemTransactionMetadataStore: count timeouts based on new status ABORTING
+diff --git a/pulsar-transaction/coordinator/src/main/java/org/apache/pulsar/transaction/coordinator/impl/InMemTransactionMetadataStore.java b/pulsar-transaction/coordinator/src/main/java/org/apache/pulsar/transaction/coordinator/impl/InMemTransactionMetadataStore.java
+index ba90c06..91d086b 100644
+--- a/pulsar-transaction/coordinator/src/main/java/org/apache/pulsar/transaction/coordinator/impl/InMemTransactionMetadataStore.java
++++ b/pulsar-transaction/coordinator/src/main/java/org/apache/pulsar/transaction/coordinator/impl/InMemTransactionMetadataStore.java
+@@ -117,7 +117,7 @@ class InMemTransactionMetadataStore implements TransactionMetadataStore {
+         return getTxnMeta(txnid).thenCompose(txn -> {
+             try {
+                 txn.updateTxnStatus(newStatus, expectedStatus);
+-                if (isTimeout && expectedStatus == TxnStatus.ABORTING) {
++                if (isTimeout && newStatus == TxnStatus.ABORTING) {
+                     transactionTimeoutCount.increment();
+                 }
+                 return CompletableFuture.completedFuture(null);
+diff --git a/pulsar-transaction/coordinator/src/test/java/org/apache/pulsar/transaction/coordinator/impl/InMemTransactionMetadataStoreTimeoutCountTest.java b/pulsar-transaction/coordinator/src/test/java/org/apache/pulsar/transaction/coordinator/impl/InMemTransactionMetadataStoreTimeoutCountTest.java
+new file mode 100644
+index 0000000..ecde03c
+--- /dev/null
++++ b/pulsar-transaction/coordinator/src/test/java/org/apache/pulsar/transaction/coordinator/impl/InMemTransactionMetadataStoreTimeoutCountTest.java
+@@ -0,0 +1,41 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.transaction.coordinator.impl;
++
++import static org.testng.Assert.assertEquals;
++import java.lang.reflect.Field;
++import java.util.concurrent.atomic.LongAdder;
++import org.apache.pulsar.client.api.transaction.TxnID;
++import org.apache.pulsar.transaction.coordinator.TransactionCoordinatorID;
++import org.apache.pulsar.transaction.coordinator.proto.TxnStatus;
++import org.testng.annotations.Test;
++
++public class InMemTransactionMetadataStoreTimeoutCountTest {
++
++    @Test
++    public void testTimeoutCountIncrementedWhenAbortingOnTimeout() throws Exception {
++        InMemTransactionMetadataStore store = new InMemTransactionMetadataStore(new TransactionCoordinatorID(1));
++        TxnID txnID = store.newTransaction(1000).get();
++        store.updateTxnStatus(txnID, TxnStatus.ABORTING, TxnStatus.OPEN, true).get();
++
++        Field field = InMemTransactionMetadataStore.class.getDeclaredField("transactionTimeoutCount");
++        field.setAccessible(true);
++        assertEquals(((LongAdder) field.get(store)).longValue(), 1L);
++    }
++}

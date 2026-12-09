@@ -1,0 +1,120 @@
+# HV-29: OwnershipCache.removeOwnership: drop released lock from locally acquired locks
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/namespace/OwnershipCache.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/namespace/OwnershipCache.java
+index 663e856..5bd4572 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/namespace/OwnershipCache.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/namespace/OwnershipCache.java
+@@ -212,7 +212,7 @@ public class OwnershipCache {
+      *
+      */
+     public CompletableFuture<Void> removeOwnership(NamespaceBundle bundle) {
+-        ResourceLock<NamespaceEphemeralData> lock = locallyAcquiredLocks.get(bundle);
++        ResourceLock<NamespaceEphemeralData> lock = locallyAcquiredLocks.remove(bundle);
+         if (lock == null) {
+             // We don't own the specified bundle anymore
+             return CompletableFuture.completedFuture(null);
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/namespace/OwnershipCacheRemoveOwnershipTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/namespace/OwnershipCacheRemoveOwnershipTest.java
+new file mode 100644
+index 0000000..9fbd3e7
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/namespace/OwnershipCacheRemoveOwnershipTest.java
+@@ -0,0 +1,100 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.namespace;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyBoolean;
++import static org.mockito.ArgumentMatchers.anyLong;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertFalse;
++import com.google.common.collect.Range;
++import com.google.common.hash.Hashing;
++import java.util.Optional;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.broker.ServiceConfiguration;
++import org.apache.pulsar.broker.service.BrokerService;
++import org.apache.pulsar.common.naming.NamespaceBundle;
++import org.apache.pulsar.common.naming.NamespaceBundleFactory;
++import org.apache.pulsar.common.naming.NamespaceName;
++import org.apache.pulsar.metadata.api.MetadataStoreConfig;
++import org.apache.pulsar.metadata.api.coordination.CoordinationService;
++import org.apache.pulsar.metadata.api.extended.MetadataStoreExtended;
++import org.apache.pulsar.metadata.coordination.impl.CoordinationServiceImpl;
++import org.awaitility.Awaitility;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class OwnershipCacheRemoveOwnershipTest {
++
++    private static final String SELF_BROKER_URL = "tcp://localhost:8080";
++    private PulsarService pulsar;
++    private NamespaceBundleFactory bundleFactory;
++    private NamespaceService nsService;
++    private MetadataStoreExtended store;
++    private CoordinationService coordinationService;
++
++    @BeforeMethod
++    public void setup() throws Exception {
++        pulsar = mock(PulsarService.class);
++        ServiceConfiguration config = mock(ServiceConfiguration.class);
++        store = MetadataStoreExtended.create("memory:" + UUID.randomUUID(),
++                MetadataStoreConfig.builder().build());
++        coordinationService = new CoordinationServiceImpl(store);
++        when(pulsar.getLocalMetadataStore()).thenReturn(store);
++        when(pulsar.getConfigurationMetadataStore()).thenReturn(store);
++        when(pulsar.getCoordinationService()).thenReturn(coordinationService);
++        bundleFactory = new NamespaceBundleFactory(pulsar, Hashing.crc32());
++        nsService = mock(NamespaceService.class);
++        BrokerService brokerService = mock(BrokerService.class);
++        doReturn(CompletableFuture.completedFuture(1)).when(brokerService)
++                .unloadServiceUnit(any(), anyBoolean(), anyLong(), any());
++        doReturn(config).when(pulsar).getConfiguration();
++        doReturn(nsService).when(pulsar).getNamespaceService();
++        doReturn(Optional.of(8080)).when(config).getBrokerServicePort();
++        doReturn(Optional.empty()).when(config).getWebServicePort();
++        doReturn(brokerService).when(pulsar).getBrokerService();
++        doReturn(SELF_BROKER_URL).when(pulsar).getBrokerServiceUrl();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void teardown() throws Exception {
++        coordinationService.close();
++        store.close();
++    }
++
++    @Test
++    public void testDisableAfterRemoveOwnershipDoesNotReacquire() throws Exception {
++        OwnershipCache cache = new OwnershipCache(pulsar, bundleFactory, nsService);
++        NamespaceBundle bundle = new NamespaceBundle(NamespaceName.get("pulsar/test/ns-remove"),
++                Range.closedOpen(0L, (long) Integer.MAX_VALUE), bundleFactory);
++        cache.tryAcquiringOwnership(bundle).get();
++        cache.removeOwnership(bundle).get();
++        Awaitility.await().untilAsserted(() ->
++                assertFalse(store.exists(ServiceUnitUtils.path(bundle)).join()));
++
++        cache.disableOwnership(bundle).get();
++        assertFalse(store.exists(ServiceUnitUtils.path(bundle)).join());
++    }
++}

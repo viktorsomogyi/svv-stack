@@ -1,0 +1,16 @@
+# HV-75: FunctionRuntimeManager: check assignment maps by key in runtime info sanity check
+diff --git a/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/FunctionRuntimeManager.java b/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/FunctionRuntimeManager.java
+index 9d1d123..ef06b19 100644
+--- a/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/FunctionRuntimeManager.java
++++ b/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/FunctionRuntimeManager.java
+@@ -917,8 +917,8 @@ public class FunctionRuntimeManager implements AutoCloseable{
+ 
+         // sanity check to make sure assignments and runtimeinfo is in sync
+         if (functionRuntimeInfo == null) {
+-            if (this.workerIdToAssignments.containsValue(workerConfig.getWorkerId())
+-                    && this.workerIdToAssignments.get(workerConfig.getWorkerId()).containsValue(fullyQualifiedInstanceId)) {
++            if (this.workerIdToAssignments.containsKey(workerConfig.getWorkerId())
++                    && this.workerIdToAssignments.get(workerConfig.getWorkerId()).containsKey(fullyQualifiedInstanceId)) {
+                 log.error("Assignments and RuntimeInfos are inconsistent. FunctionRuntimeInfo missing for " + fullyQualifiedInstanceId);
+             }
+         }

@@ -1,0 +1,77 @@
+# HV-76: ManagedCursorImpl.recoverFromLedger: end pending cursor ledger open op stat
+diff --git a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorImpl.java b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorImpl.java
+index 93ec27f..5a048ba 100644
+--- a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorImpl.java
++++ b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedCursorImpl.java
+@@ -465,6 +465,7 @@ public class ManagedCursorImpl implements ManagedCursor {
+         ledger.mbean.startCursorLedgerOpenOp();
+         long ledgerId = info.getCursorsLedgerId();
+         OpenCallback openCallback = (rc, lh, ctx) -> {
++            ledger.mbean.endCursorLedgerOpenOp();
+             if (log.isInfoEnabled()) {
+                 log.info("[{}] Opened ledger {} for consumer {}. rc={}", ledger.getName(), ledgerId, name, rc);
+             }
+@@ -472,7 +473,7 @@ public class ManagedCursorImpl implements ManagedCursor {
+                 log.error("[{}] Error opening metadata ledger {} for consumer {}: {}", ledger.getName(), ledgerId, name,
+                         BKException.getMessage(rc));
+                 // Rewind to oldest entry available
+-                initialize(getRollbackPosition(info), Collections.emptyMap(), Collections.emptyMap(), callback);
++                initialize(getRollbackPosition(info), Collections.emptyMap(), cursorProperties, callback);
+                 return;
+             } else if (rc != BKException.Code.OK) {
+                 log.warn("[{}] Error opening metadata ledger {} for consumer {}: {}", ledger.getName(), ledgerId, name,
+diff --git a/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerMBeanCursorLedgerOpenTest.java b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerMBeanCursorLedgerOpenTest.java
+new file mode 100644
+index 0000000..89ad387
+--- /dev/null
++++ b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerMBeanCursorLedgerOpenTest.java
+@@ -0,0 +1,49 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.bookkeeper.mledger.impl;
++
++import static org.testng.Assert.assertEquals;
++import org.apache.bookkeeper.mledger.ManagedCursor;
++import org.apache.bookkeeper.mledger.ManagedLedger;
++import org.apache.bookkeeper.mledger.Position;
++import org.apache.bookkeeper.test.MockedBookKeeperTestCase;
++import org.testng.annotations.Test;
++
++public class ManagedLedgerMBeanCursorLedgerOpenTest extends MockedBookKeeperTestCase {
++
++    @Test
++    public void testCursorLedgerOpenOpCompletedAfterRecovery() throws Exception {
++        ManagedLedger ledger = factory.open("my_test_ledger_cursor_open");
++        ManagedCursor cursor = ledger.openCursor("c1");
++        Position p = ledger.addEntry("entry-1".getBytes());
++        ledger.addEntry("entry-2".getBytes());
++        cursor.markDelete(p);
++        // do not close the ledger (simulate a crash), so the position must be recovered from the cursor ledger
++
++        // Re-open with a fresh factory so that the cursor is recovered from its metadata ledger
++        ManagedLedgerFactoryImpl factory2 = new ManagedLedgerFactoryImpl(metadataStore, bkc);
++        try {
++            ManagedLedgerImpl ledger2 = (ManagedLedgerImpl) factory2.open("my_test_ledger_cursor_open");
++            assertEquals(ledger2.openCursor("c1").getMarkDeletedPosition(), p);
++            assertEquals(ledger2.mbean.getPendingBookieOpsStats().cursorLedgerOpenOp, 0);
++        } finally {
++            factory2.shutdown();
++        }
++    }
++}

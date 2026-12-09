@@ -1,0 +1,135 @@
+# HV-46: stop function runtime options from mutating the worker defaults
+# Shared with other commits (combined final diff): pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java [HV-42,HV-46]
+diff --git a/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java b/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java
+index 8d7817e..1898dc6 100644
+--- a/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java
++++ b/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizer.java
+@@ -177,21 +177,25 @@ public class BasicKubernetesManifestCustomizer implements KubernetesManifestCust
+ 
+     public static RuntimeOpts mergeRuntimeOpts(RuntimeOpts oriOpts, RuntimeOpts newOpts) {
+         RuntimeOpts mergedOpts = oriOpts.toBuilder().build();
+-        if (mergedOpts.getExtraLabels() == null) {
+-            mergedOpts.setExtraLabels(new HashMap<>());
+-        }
+-        if (mergedOpts.getExtraAnnotations() == null) {
+-            mergedOpts.setExtraAnnotations(new HashMap<>());
+-        }
+-        if (mergedOpts.getNodeSelectorLabels() == null) {
+-            mergedOpts.setNodeSelectorLabels(new HashMap<>());
+-        }
+-        if (mergedOpts.getTolerations() == null) {
+-            mergedOpts.setTolerations(new ArrayList<>());
+-        }
+-        if (mergedOpts.getResourceRequirements() == null) {
+-            mergedOpts.setResourceRequirements(new V1ResourceRequirements());
++        mergedOpts.setExtraLabels(oriOpts.getExtraLabels() == null
++                ? new HashMap<>() : new HashMap<>(oriOpts.getExtraLabels()));
++        mergedOpts.setExtraAnnotations(oriOpts.getExtraAnnotations() == null
++                ? new HashMap<>() : new HashMap<>(oriOpts.getExtraAnnotations()));
++        mergedOpts.setNodeSelectorLabels(oriOpts.getNodeSelectorLabels() == null
++                ? new HashMap<>() : new HashMap<>(oriOpts.getNodeSelectorLabels()));
++        mergedOpts.setTolerations(oriOpts.getTolerations() == null
++                ? new ArrayList<>() : new ArrayList<>(oriOpts.getTolerations()));
++        V1ResourceRequirements resourceRequirements = new V1ResourceRequirements();
++        V1ResourceRequirements oriResourceRequirements = oriOpts.getResourceRequirements();
++        if (oriResourceRequirements != null) {
++            if (oriResourceRequirements.getLimits() != null) {
++                resourceRequirements.setLimits(new HashMap<>(oriResourceRequirements.getLimits()));
++            }
++            if (oriResourceRequirements.getRequests() != null) {
++                resourceRequirements.setRequests(new HashMap<>(oriResourceRequirements.getRequests()));
++            }
+         }
++        mergedOpts.setResourceRequirements(resourceRequirements);
+ 
+         if (!StringUtils.isEmpty(newOpts.getJobName())) {
+             mergedOpts.setJobName(newOpts.getJobName());
+diff --git a/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizerMergeIsolationTest.java b/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizerMergeIsolationTest.java
+new file mode 100644
+index 0000000..90637aa
+--- /dev/null
++++ b/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/BasicKubernetesManifestCustomizerMergeIsolationTest.java
+@@ -0,0 +1,83 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.runtime.kubernetes;
++
++import static org.testng.Assert.assertEquals;
++import io.kubernetes.client.custom.Quantity;
++import io.kubernetes.client.openapi.models.V1ResourceRequirements;
++import io.kubernetes.client.openapi.models.V1Toleration;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.Map;
++import org.testng.annotations.Test;
++
++public class BasicKubernetesManifestCustomizerMergeIsolationTest {
++
++    @Test
++    public void testMergeDoesNotMutateWorkerLevelOpts() {
++        Map<String, Object> toleration = new HashMap<>();
++        toleration.put("key", "worker-key");
++        toleration.put("operator", "Exists");
++        Map<String, Object> resources = new HashMap<>();
++        resources.put("limits", Collections.singletonMap("cpu", "1"));
++        resources.put("requests", Collections.singletonMap("memory", "1024"));
++        Map<String, Object> configs = new HashMap<>();
++        configs.put("extraLabels", Collections.singletonMap("worker", "label"));
++        configs.put("extraAnnotations", Collections.singletonMap("worker", "annotation"));
++        configs.put("nodeSelectorLabels", Collections.singletonMap("worker", "node"));
++        configs.put("tolerations", Collections.singletonList(toleration));
++        configs.put("resourceRequirements", resources);
++
++        BasicKubernetesManifestCustomizer customizer = new BasicKubernetesManifestCustomizer();
++        customizer.initialize(configs);
++
++        BasicKubernetesManifestCustomizer.RuntimeOpts newOpts = new BasicKubernetesManifestCustomizer.RuntimeOpts();
++        newOpts.setExtraLabels(Collections.singletonMap("fn", "label"));
++        newOpts.setExtraAnnotations(Collections.singletonMap("fn", "annotation"));
++        newOpts.setNodeSelectorLabels(Collections.singletonMap("fn", "node"));
++        V1Toleration fnToleration = new V1Toleration();
++        fnToleration.setKey("fn-key");
++        newOpts.setTolerations(Collections.singletonList(fnToleration));
++        V1ResourceRequirements fnResources = new V1ResourceRequirements();
++        fnResources.putLimitsItem("memory", new Quantity("2048"));
++        fnResources.putRequestsItem("cpu", new Quantity("2"));
++        newOpts.setResourceRequirements(fnResources);
++
++        BasicKubernetesManifestCustomizer.RuntimeOpts first =
++                BasicKubernetesManifestCustomizer.mergeRuntimeOpts(customizer.getRuntimeOpts(), newOpts);
++        BasicKubernetesManifestCustomizer.RuntimeOpts second =
++                BasicKubernetesManifestCustomizer.mergeRuntimeOpts(customizer.getRuntimeOpts(), newOpts);
++
++        assertEquals(first.getTolerations().size(), 2);
++        assertEquals(second.getTolerations().size(), 2);
++        assertEquals(second.getExtraLabels().size(), 2);
++        assertEquals(second.getResourceRequirements().getLimits().size(), 2);
++
++        BasicKubernetesManifestCustomizer.RuntimeOpts global = customizer.getRuntimeOpts();
++        assertEquals(global.getExtraLabels(), Collections.singletonMap("worker", "label"));
++        assertEquals(global.getExtraAnnotations(), Collections.singletonMap("worker", "annotation"));
++        assertEquals(global.getNodeSelectorLabels(), Collections.singletonMap("worker", "node"));
++        assertEquals(global.getTolerations().size(), 1);
++        assertEquals(global.getTolerations().get(0).getKey(), "worker-key");
++        assertEquals(global.getResourceRequirements().getLimits(),
++                Collections.singletonMap("cpu", new Quantity("1")));
++        assertEquals(global.getResourceRequirements().getRequests(),
++                Collections.singletonMap("memory", new Quantity("1024")));
++    }
++}

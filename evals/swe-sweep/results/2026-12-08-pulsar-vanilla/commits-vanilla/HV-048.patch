@@ -1,0 +1,13 @@
+# HV-48: BlobStoreManagedLedgerOffloader.streamingOffload: return failed future when called twice
+diff --git a/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/impl/BlobStoreManagedLedgerOffloader.java b/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/impl/BlobStoreManagedLedgerOffloader.java
+index 9cd8b42..892d500 100644
+--- a/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/impl/BlobStoreManagedLedgerOffloader.java
++++ b/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/impl/BlobStoreManagedLedgerOffloader.java
+@@ -295,6 +295,7 @@ public class BlobStoreManagedLedgerOffloader implements LedgerOffloader {
+             log.error("streamingOffload should only be called once");
+             final CompletableFuture<OffloadHandle> result = new CompletableFuture<>();
+             result.completeExceptionally(new RuntimeException("streamingOffload should only be called once"));
++            return result;
+         }
+ 
+         this.ml = ml;

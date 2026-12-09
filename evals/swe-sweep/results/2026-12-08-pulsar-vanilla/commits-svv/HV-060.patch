@@ -1,0 +1,132 @@
+# HV-60: return the customized StatefulSet from createStatefulSet
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java [HV-60,HV-80]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java
+index f127acb..3db52aa 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/ServerCnx.java
+@@ -49,6 +49,7 @@ import java.util.Set;
+ import java.util.concurrent.CompletableFuture;
+ import java.util.concurrent.Semaphore;
+ import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
+ import java.util.stream.Collectors;
+ import javax.naming.AuthenticationException;
+ import javax.net.ssl.SSLSession;
+@@ -194,6 +195,9 @@ public class ServerCnx extends PulsarHandler implements TransportCnx {
+ 
+     // Flag to manage throttling-rate by atomically enable/disable read-channel.
+     private volatile boolean autoReadDisabledRateLimiting = false;
++    private static final AtomicIntegerFieldUpdater<ServerCnx> THROTTLED_CONNECTION_COUNTED_UPDATER =
++            AtomicIntegerFieldUpdater.newUpdater(ServerCnx.class, "throttledConnectionCounted");
++    private volatile int throttledConnectionCounted = 0;
+     private FeatureFlags features;
+ 
+     private PulsarCommandSender commandSender;
+@@ -294,6 +298,7 @@ public class ServerCnx extends PulsarHandler implements TransportCnx {
+         super.channelInactive(ctx);
+         connectionController.decreaseConnection(ctx.channel().remoteAddress());
+         isActive = false;
++        decrementThrottledConnectionsIfCounted();
+         log.info("Closed connection from {}", remoteAddress);
+         BrokerInterceptor brokerInterceptor = getBrokerService().getInterceptor();
+         if (brokerInterceptor != null) {
+@@ -2617,7 +2622,9 @@ public class ServerCnx extends PulsarHandler implements TransportCnx {
+             ctx.channel().config().setAutoRead(false);
+             recordRateLimitMetrics(producers);
+             autoReadDisabledRateLimiting = isPublishRateExceeded;
+-            throttledConnections.inc();
++            if (THROTTLED_CONNECTION_COUNTED_UPDATER.compareAndSet(this, 0, 1)) {
++                throttledConnections.inc();
++            }
+         }
+ 
+         if (pendingBytesPerThread.get().addAndGet(msgSize) >= maxPendingBytesPerThread
+@@ -2684,6 +2691,12 @@ public class ServerCnx extends PulsarHandler implements TransportCnx {
+             ctx.channel().config().setAutoRead(true);
+             // triggers channel read
+             ctx.read();
++            decrementThrottledConnectionsIfCounted();
++        }
++    }
++
++    private void decrementThrottledConnectionsIfCounted() {
++        if (THROTTLED_CONNECTION_COUNTED_UPDATER.compareAndSet(this, 1, 0)) {
+             throttledConnections.dec();
+         }
+     }
+diff --git a/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeCustomizerResultTest.java b/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeCustomizerResultTest.java
+new file mode 100644
+index 0000000..ce1b2a1
+--- /dev/null
++++ b/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeCustomizerResultTest.java
+@@ -0,0 +1,70 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++
++package org.apache.pulsar.functions.runtime.kubernetes;
++
++import static org.testng.Assert.assertEquals;
++import io.kubernetes.client.openapi.models.V1ObjectMeta;
++import io.kubernetes.client.openapi.models.V1StatefulSet;
++import java.util.Map;
++import java.util.Optional;
++import org.apache.pulsar.functions.instance.InstanceConfig;
++import org.apache.pulsar.functions.proto.Function.FunctionDetails;
++import org.testng.annotations.Test;
++
++public class KubernetesRuntimeCustomizerResultTest {
++
++    static class CopyingCustomizer implements KubernetesManifestCustomizer {
++        @Override
++        public void initialize(Map<String, Object> config) {
++        }
++
++        @Override
++        public V1StatefulSet customizeStatefulSet(FunctionDetails funcDetails, V1StatefulSet statefulSet) {
++            return new V1StatefulSet()
++                    .metadata(new V1ObjectMeta().name("renamed-by-customizer")
++                            .namespace(statefulSet.getMetadata().getNamespace())
++                            .labels(statefulSet.getMetadata().getLabels())
++                            .putAnnotationsItem("from-customizer", "yes"))
++                    .spec(statefulSet.getSpec());
++        }
++    }
++
++    @Test
++    public void testCreateStatefulSetReturnsCustomizedObject() throws Exception {
++        KubernetesRuntimeTest helper = new KubernetesRuntimeTest();
++        helper.setup();
++        KubernetesRuntimeFactory factory = null;
++        try {
++            InstanceConfig config = helper.createJavaInstanceConfig(FunctionDetails.Runtime.JAVA, false);
++            factory = helper.createKubernetesRuntimeFactory(null, 10, 1.0, 1.0,
++                    Optional.of(new CopyingCustomizer()));
++            KubernetesRuntime container = factory.createContainer(config, "UserJar.jar", "UserJar.jar", 30L);
++            V1StatefulSet statefulSet = container.createStatefulSet();
++            assertEquals(statefulSet.getMetadata().getAnnotations().get("from-customizer"), "yes");
++            assertEquals(statefulSet.getMetadata().getName(),
++                    KubernetesRuntime.createJobName(config.getFunctionDetails(), null));
++        } finally {
++            if (factory != null) {
++                factory.close();
++            }
++            helper.tearDown();
++        }
++    }
++}

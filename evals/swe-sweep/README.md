@@ -68,6 +68,10 @@ Run every command from the svv-stack repository root.
    evals/swe-sweep/run.sh vanilla
    ```
 
+   It gets `prompt-vanilla.md.j2`: the svv prompt's steps and rules without
+   the skills, so the two runs differ only in svv-stack. `VANILLA_PROMPT=task`
+   gives it SWE-sweep's instruction alone.
+
 4. Optional: grade a patch again, such as the `artifacts/logs/artifacts/model.patch`
    of an earlier trial:
 
@@ -146,6 +150,13 @@ GATEWAY_KEY_FILE=/tmp/dummy-key TASK=black evals/swe-sweep/run.sh svv
 Each trial writes `verifier/reward.json` under `JOBS_DIR`, with `reward`,
 `n_resolved`, `n_subtasks`, and `n_regressions`. The agent's transcript is in
 `agent/claude-code.txt`, and the session files are under `agent/sessions/`.
+
+For auditing, every commit the agent made is saved as its own patch file in
+`artifacts/logs/artifacts/commits/`, with `INDEX.txt` listing each commit's
+hash, time, and subject. `artifacts/logs/artifacts/model.patch` is the combined
+diff that grading uses. Harbor removes the sandbox and its history after the
+run, so these files are the only record of the individual commits. Each run
+grades from its own task copy under `evals/swe-sweep/tasks/<timestamp>/`.
 Score a job folder with:
 
 ```bash
@@ -166,18 +177,68 @@ benchmark needs:
   The grader diffs the working tree against the `baseline` tag.
 - Reproducing tests go in new test classes, because the benchmark forbids
   editing existing tests.
+- Every bug goes through `fix-bug` on its own. A trial without this rule
+  batched several bugs into one implementer and committed the results itself,
+  so `fix-bug`'s review loop and comment stripping never ran.
+- The `ScheduleWakeup` and `CronCreate` tools are disallowed, and the prompt
+  says to wait for subagents within the turn. A trial's main session ended its
+  turn and scheduled a wake-up, and headless Claude Code stopped the fix in
+  progress 10 idle minutes later. See [Claude Code limits](#claude-code-limits).
+
+## Claude Code limits
+
+In print mode, Claude Code stops waiting for background work after 10 idle
+minutes, gives a background command 10 minutes, and stops a subagent that
+makes no progress for 10 minutes. `run.sh` raises all four limits to 1.5
+hours, or to `CLAUDE_LIMIT_MS`. That's under the documented 2-hour maximum for
+a background command.
+
+| Variable | Limit |
+| --- | --- |
+| `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` | Idle waiting for background subagents after the main session's turn ends. |
+| `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` | A subagent that makes no progress. |
+| `BASH_DEFAULT_TIMEOUT_MS` | A command with no timeout of its own, which moves to the background when the time runs out. In print mode, also a background command's limit. |
+| `BASH_MAX_TIMEOUT_MS` | The longest timeout a command can ask for. |
+
+`BASH_DEFAULT_TIMEOUT_MS` stays at 1.5 hours, although a hung foreground
+command then blocks the main session that long. A trial's wait loop matched its
+own command line with `pgrep -f` and never ended. With the default at 10
+minutes, an 11-minute background command was stopped at 10 minutes, with or
+without `BASH_DEFAULT_BACKGROUND_TIMEOUT_MS` (Claude Code 2.1.337), so a
+shorter default would also cut off long Maven runs. If a run stops making model
+calls for more than about 15 minutes, check for a stuck command and stop it.
+
+`run.sh probe` checks the limits on a short run instead of the task, on
+Sonnet, for cents. `PROBE=wait` starts a busy background subagent and ends the
+turn, which tests the idle wait. `PROBE=commands` runs foreground, background,
+and subagent commands, with `PROBE_BG_SECONDS` setting the background one.
+`CLAUDE_BG_WAIT_MS`, `CLAUDE_STALL_MS`, `CLAUDE_BASH_DEFAULT_MS`, and
+`CLAUDE_BASH_MAX_MS` set the limits one by one:
+
+```bash
+# The subagent should stop 60 seconds after the turn ends.
+PROBE=wait CLAUDE_LIMIT_MS=300000 CLAUDE_BG_WAIT_MS=60000 evals/swe-sweep/run.sh probe
+# A command past the 10-minute default should complete.
+PROBE=commands PROBE_BG_SECONDS=660 CLAUDE_LIMIT_MS=900000 evals/swe-sweep/run.sh probe --agent-timeout-multiplier 0.0278
+```
 
 The run tests the bug-finding and fixing stages, not the ticket intake, the
 user stop points, or opening the PR.
 
 ## Roles for eval runs
 
-`roles.toml` trades some quality for cost: Sonnet 5.5 for the hunters
-(`investigate`), fixes (`implement`), and review rounds (`review`), and Haiku
-5.5 for comment stripping (`cleanup`). Opus 5.5 stays on `verify`, which
-checks hunt candidates and review findings, and on the main session. Your own
-`~/.config/svv-stack/models.toml` stays unchanged. To evaluate the skills with
-your own routing, run with `SVV_ROLES=`.
+`roles.toml` keeps Opus 5.5 for the work that needs judgment, at lower effort
+where the review loop and the tests catch mistakes: `implement` at low effort
+(medium for risky fixes), `review` at medium, and Haiku 5.5 for comment
+stripping (`cleanup`). The routine hunters (`explore`) run on Sonnet 5.5 at
+high effort. The other roles come from your models file or their defaults:
+`investigate` and `verify` on Opus 5.5 high, and `inventory` on Haiku 5.5. Your own `~/.config/svv-stack/models.toml` stays
+unchanged.
+
+`roles-sonnet.toml` is a cheaper setup that moves `investigate`, `implement`,
+and `review` to Sonnet 5.5. Use it with
+`SVV_ROLES=evals/swe-sweep/roles-sonnet.toml`. To evaluate the skills with your
+own routing only, run with `SVV_ROLES=`.
 
 ## Measure the cost with a short trial
 
@@ -189,11 +250,19 @@ evals/swe-sweep/run.sh svv --agent-timeout-multiplier 0.0833 --disable-verificat
 python3 evals/swe-sweep/cost.py evals/swe-sweep/jobs/<job>
 ```
 
-`cost.py` prices every response in `agent/claude-code.txt`, from the main
-session and its subagents, at list prices, and scales the hourly rate to the
-12-hour budget. Claude Code writes its own `total_cost_usd` only when a session
-ends on its own, so a trial that hits its timeout has none. The first hour is
-mostly hunting, so the scaled figure is a rough guide.
+`cost.py` prices every message, from the main session and its subagents, and
+scales the hourly rate to the 12-hour budget. It reads the final token counts
+from Claude Code's session logs in `agent/sessions/`. The stream in
+`agent/claude-code.txt` records usage when a message starts, so it undercounts
+output tokens about 50 times. Claude Code writes its own `total_cost_usd` only
+when a session ends on its own, so a trial that hits its timeout has none. The
+first hour is mostly hunting, so the scaled figure is a rough guide.
+
+When the gateway key file exists, `cost.py` uses the rates the gateway's
+`/v1/models` publishes, which are 10% above Anthropic's list prices, and caches
+them for an hour in `~/.cache/svv-stack-eval/`. `SVV_PRICES=list` uses the list
+prices. The gateway publishes no usage or spend endpoint, so this is tokens
+times the gateway's rates, not its billed total.
 
 Grading costs no tokens. It runs offline, with no network, and only builds and
 tests the patched tree.

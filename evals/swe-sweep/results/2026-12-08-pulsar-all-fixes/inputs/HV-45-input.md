@@ -1,0 +1,5 @@
+# HV-45: drop transactional messages that fail the publish checks
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit aae9bf7 (review only `git diff aae9bf7...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-45): broker Producer.publishTxnMessage ignored checkAndStartPublish's result, so transactional messages rejected (producer closed / bad checksum / missing encryption) were still appended, double-completing the send operation and making pendingPublishAcks negative. Fix: publish only if checkAndStartPublish returns true, mirroring publishMessage. Scope: Producer.publishTxnMessage. New test class ProducerPublishTxnMessageTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

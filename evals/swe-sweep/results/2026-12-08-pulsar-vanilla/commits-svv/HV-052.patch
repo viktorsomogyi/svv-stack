@@ -1,0 +1,158 @@
+# HV-52: respond to forced tenant deletion only once it completes
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java [HV-52,HV-74]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
+index 5bd9dc8..acea82d 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
+@@ -95,6 +95,7 @@ public class TenantsBase extends PulsarWebResource {
+             validateSuperUserAccess();
+         } catch (Exception e) {
+             asyncResponse.resume(e);
++            return;
+         }
+ 
+         tenantResources().getTenantAsync(tenant).whenComplete((tenantInfo, e) -> {
+@@ -310,6 +311,7 @@ public class TenantsBase extends PulsarWebResource {
+         } catch (Exception e) {
+             log.error("[{}] Failed to force delete namespaces {}", clientAppId(), namespaces, e);
+             asyncResponse.resume(new RestException(e));
++            return;
+         }
+ 
+         FutureUtil.waitForAll(futures).handle((result, exception) -> {
+@@ -325,8 +327,6 @@ public class TenantsBase extends PulsarWebResource {
+ 
+             // delete tenant normally
+             internalDeleteTenant(asyncResponse, tenant);
+-
+-            asyncResponse.resume(Response.noContent().build());
+             return null;
+         });
+     }
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseForceDeleteTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseForceDeleteTest.java
+new file mode 100644
+index 0000000..6aae642
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TenantsBaseForceDeleteTest.java
+@@ -0,0 +1,121 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin.impl;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.mockingDetails;
++import static org.mockito.Mockito.timeout;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertTrue;
++import java.util.Collections;
++import java.util.List;
++import java.util.concurrent.CompletableFuture;
++import java.util.stream.Collectors;
++import javax.ws.rs.container.AsyncResponse;
++import org.apache.pulsar.broker.PulsarServerException;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.broker.ServiceConfiguration;
++import org.apache.pulsar.broker.resources.TenantResources;
++import org.apache.pulsar.broker.web.RestException;
++import org.apache.pulsar.common.util.FutureUtil;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class TenantsBaseForceDeleteTest {
++
++    private static TenantsBase newTenants(PulsarService pulsar, TenantResources tr) {
++        return new TenantsBase() {
++            @Override
++            protected PulsarService pulsar() {
++                return pulsar;
++            }
++
++            @Override
++            protected TenantResources tenantResources() {
++                return tr;
++            }
++
++            @Override
++            public String clientAppId() {
++                return "test";
++            }
++        };
++    }
++
++    private static List<Object> resumedValues(AsyncResponse asyncResponse) {
++        return mockingDetails(asyncResponse).getInvocations().stream()
++                .filter(i -> i.getMethod().getName().equals("resume"))
++                .map(i -> i.getArgument(0))
++                .collect(Collectors.toList());
++    }
++
++    private static PulsarService newPulsar() {
++        ServiceConfiguration conf = new ServiceConfiguration();
++        conf.setForceDeleteTenantAllowed(true);
++        PulsarService pulsar = mock(PulsarService.class);
++        when(pulsar.getConfiguration()).thenReturn(conf);
++        return pulsar;
++    }
++
++    @Test(timeOut = 30000)
++    public void testForceDeleteReportsTenantDeletionFailure() throws Exception {
++        TenantResources tr = mock(TenantResources.class);
++        when(tr.getListOfNamespaces("t")).thenReturn(Collections.emptyList());
++        when(tr.tenantExistsAsync("t")).thenAnswer(inv -> CompletableFuture.supplyAsync(() -> {
++            try {
++                Thread.sleep(100);
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            }
++            return true;
++        }));
++        when(tr.hasActiveNamespace("t")).thenReturn(
++                FutureUtil.failedFuture(new IllegalStateException("The tenant still has active namespaces")));
++
++        AsyncResponse asyncResponse = mock(AsyncResponse.class);
++        newTenants(newPulsar(), tr).internalDeleteTenant(asyncResponse, "t", true);
++
++        verify(asyncResponse, timeout(5000)).resume(any(Throwable.class));
++        Thread.sleep(300);
++        List<Object> values = resumedValues(asyncResponse);
++        assertTrue(values.get(0) instanceof RestException, "first resume was " + values.get(0));
++        assertEquals(((RestException) values.get(0)).getResponse().getStatus(), 409);
++    }
++
++    @Test(timeOut = 30000)
++    public void testForceDeleteResumesOnceWhenAdminClientFails() throws Exception {
++        TenantResources tr = mock(TenantResources.class);
++        when(tr.getListOfNamespaces("t")).thenReturn(Collections.singletonList("t/ns"));
++        when(tr.tenantExistsAsync("t")).thenReturn(CompletableFuture.completedFuture(false));
++        PulsarService pulsar = newPulsar();
++        when(pulsar.getAdminClient()).thenThrow(new PulsarServerException("no admin"));
++
++        AsyncResponse asyncResponse = mock(AsyncResponse.class);
++        newTenants(pulsar, tr).internalDeleteTenant(asyncResponse, "t", true);
++
++        Thread.sleep(300);
++        List<Object> values = resumedValues(asyncResponse);
++        assertEquals(values.size(), 1, "resumed with " + values);
++        assertTrue(values.get(0) instanceof RestException);
++        assertEquals(((RestException) values.get(0)).getResponse().getStatus(), 500);
++    }
++}

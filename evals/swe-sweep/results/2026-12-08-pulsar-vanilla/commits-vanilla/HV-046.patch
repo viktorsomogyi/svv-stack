@@ -1,0 +1,14 @@
+# HV-46: BlockAwareSegmentInputStreamImpl.close: release resources on first close
+diff --git a/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/impl/BlockAwareSegmentInputStreamImpl.java b/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/impl/BlockAwareSegmentInputStreamImpl.java
+index e4f935c..a3b8953 100644
+--- a/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/impl/BlockAwareSegmentInputStreamImpl.java
++++ b/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/impl/BlockAwareSegmentInputStreamImpl.java
+@@ -260,7 +260,7 @@ public class BlockAwareSegmentInputStreamImpl extends BlockAwareSegmentInputStre
+         // And through debug, writeBlobStore.uploadMultipartPart in the offload method also will trigger
+         // the close method.
+         // So we add the close variable to avoid release paddingBuf twice.
+-        if (!close.compareAndSet(false, true)) {
++        if (close.compareAndSet(false, true)) {
+             super.close();
+             dataBlockHeaderStream.close();
+             if (!entriesByteBuf.isEmpty()) {

@@ -1,0 +1,87 @@
+# HV-47: read the requested scope when setting max unacked messages per consumer
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesMaxUnackedOnConsumerGlobalTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesMaxUnackedOnConsumerGlobalTest.java
+new file mode 100644
+index 0000000..e7fd52c
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesMaxUnackedOnConsumerGlobalTest.java
+@@ -0,0 +1,80 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertNull;
++import com.google.common.collect.Sets;
++import java.util.UUID;
++import java.util.concurrent.TimeUnit;
++import org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest;
++import org.apache.pulsar.common.policies.data.ClusterData;
++import org.apache.pulsar.common.policies.data.TenantInfoImpl;
++import org.awaitility.Awaitility;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class TopicPoliciesMaxUnackedOnConsumerGlobalTest extends MockedPulsarServiceBaseTest {
++
++    private final String namespace = "my-tenant/my-namespace";
++
++    @BeforeMethod
++    @Override
++    protected void setup() throws Exception {
++        conf.setSystemTopicEnabled(true);
++        conf.setTopicLevelPoliciesEnabled(true);
++        conf.setDefaultNumberOfNamespaceBundles(1);
++        super.internalSetup();
++        admin.clusters().createCluster("test", ClusterData.builder().serviceUrl(pulsar.getWebServiceAddress()).build());
++        admin.tenants().createTenant("my-tenant",
++                new TenantInfoImpl(Sets.newHashSet("role1"), Sets.newHashSet("test")));
++        admin.namespaces().createNamespace(namespace, Sets.newHashSet("test"));
++    }
++
++    @AfterMethod(alwaysRun = true)
++    @Override
++    protected void cleanup() throws Exception {
++        super.internalCleanup();
++    }
++
++    @Test
++    public void testSetGlobalMaxUnackedOnConsumerKeepsGlobalPolicies() throws Exception {
++        String topic = "persistent://" + namespace + "/test-" + UUID.randomUUID();
++        admin.topics().createNonPartitionedTopic(topic);
++
++        admin.topicPolicies(true).setMaxProducers(topic, 7);
++        Awaitility.await().untilAsserted(() ->
++                assertEquals(admin.topicPolicies(true).getMaxProducers(topic), Integer.valueOf(7)));
++        admin.topicPolicies(false).setMaxConsumers(topic, 3);
++        Awaitility.await().untilAsserted(() ->
++                assertEquals(admin.topicPolicies(false).getMaxConsumers(topic), Integer.valueOf(3)));
++
++        admin.topicPolicies(true).setMaxUnackedMessagesOnConsumer(topic, 100);
++
++        Awaitility.await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> {
++            assertEquals(admin.topicPolicies(true).getMaxUnackedMessagesOnConsumer(topic), Integer.valueOf(100));
++            assertEquals(admin.topicPolicies(true).getMaxProducers(topic), Integer.valueOf(7));
++            assertNull(admin.topicPolicies(true).getMaxConsumers(topic));
++        });
++        assertEquals(admin.topicPolicies(false).getMaxConsumers(topic), Integer.valueOf(3));
++        assertNull(admin.topicPolicies(false).getMaxUnackedMessagesOnConsumer(topic));
++    }
++}

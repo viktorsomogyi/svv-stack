@@ -1,0 +1,135 @@
+# HV-45: drop transactional messages that fail the publish checks
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java [HV-43,HV-45,HV-62], pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java [HV-45,HV-62]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java
+index f8591a8..169c78b 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/Producer.java
+@@ -660,7 +660,7 @@ public class Producer {
+         }
+         if (this.isNonPersistentTopic) {
+             msgDrop.calculateRate();
+-            ((NonPersistentPublisherStatsImpl) stats).msgDropRate = msgDrop.getRate();
++            ((NonPersistentPublisherStatsImpl) stats).msgDropRate = msgDrop.getValueRate();
+         }
+     }
+ 
+@@ -729,10 +729,11 @@ public class Producer {
+ 
+     public void publishTxnMessage(TxnID txnID, long producerId, long sequenceId, long highSequenceId,
+                                   ByteBuf headersAndPayload, long batchSize, boolean isChunked, boolean isMarker) {
+-        checkAndStartPublish(producerId, sequenceId, headersAndPayload, batchSize);
+-        topic.publishTxnMessage(txnID, headersAndPayload,
+-                MessagePublishContext.get(this, sequenceId, highSequenceId, msgIn,
+-                        headersAndPayload.readableBytes(), batchSize, isChunked, System.nanoTime(), isMarker));
++        if (checkAndStartPublish(producerId, sequenceId, headersAndPayload, batchSize)) {
++            topic.publishTxnMessage(txnID, headersAndPayload,
++                    MessagePublishContext.get(this, sequenceId, highSequenceId, msgIn,
++                            headersAndPayload.readableBytes(), batchSize, isChunked, System.nanoTime(), isMarker));
++        }
+     }
+ 
+     public SchemaVersion getSchemaVersion() {
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java
+new file mode 100644
+index 0000000..f276d28
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/ProducerPublishTxnMessageTest.java
+@@ -0,0 +1,98 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyBoolean;
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.anyLong;
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.ArgumentMatchers.eq;
++import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.never;
++import static org.mockito.Mockito.times;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import java.net.InetSocketAddress;
++import java.util.Collections;
++import java.util.Optional;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.broker.ServiceConfiguration;
++import org.apache.pulsar.client.api.transaction.TxnID;
++import org.apache.pulsar.common.api.proto.MessageMetadata;
++import org.apache.pulsar.common.api.proto.ProducerAccessMode;
++import org.apache.pulsar.common.api.proto.ServerError;
++import org.apache.pulsar.common.protocol.Commands;
++import org.apache.pulsar.common.protocol.schema.SchemaVersion;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class ProducerPublishTxnMessageTest {
++
++    @Test
++    public void testRejectedTxnMessageIsNotPublished() {
++        TransportCnx cnx = mock(TransportCnx.class);
++        BrokerService brokerService = mock(BrokerService.class);
++        PulsarService pulsar = mock(PulsarService.class);
++        when(pulsar.getConfiguration()).thenReturn(new ServiceConfiguration());
++        when(brokerService.pulsar()).thenReturn(pulsar);
++        when(cnx.getBrokerService()).thenReturn(brokerService);
++        when(cnx.clientAddress()).thenReturn(new InetSocketAddress("127.0.0.1", 1234));
++        when(cnx.clientSourceAddress()).thenReturn("127.0.0.1");
++        when(cnx.isActive()).thenReturn(true);
++        PulsarCommandSender commandSender = mock(PulsarCommandSender.class);
++        when(cnx.getCommandSender()).thenReturn(commandSender);
++        doAnswer(invocation -> {
++            ((Runnable) invocation.getArgument(0)).run();
++            return null;
++        }).when(cnx).execute(any());
++
++        Topic topic = mock(Topic.class);
++        when(topic.getName()).thenReturn("persistent://prop/ns/txn-topic");
++        doAnswer(invocation -> {
++            ((Topic.PublishContext) invocation.getArgument(2)).completed(null, 1L, 1L);
++            return null;
++        }).when(topic).publishTxnMessage(any(), any(), any());
++
++        Producer producer = new Producer(topic, cnx, 1L, "producer", "role", false, Collections.emptyMap(),
++                SchemaVersion.Empty, 0L, false, ProducerAccessMode.Shared, Optional.empty(), true);
++
++        MessageMetadata metadata = new MessageMetadata()
++                .setProducerName("producer").setSequenceId(5L).setPublishTime(1L);
++        ByteBuf serialized = Commands.serializeMetadataAndPayload(Commands.ChecksumType.Crc32c, metadata,
++                Unpooled.wrappedBuffer("hello".getBytes()));
++        ByteBuf headersAndPayload = Unpooled.copiedBuffer(serialized);
++        serialized.release();
++        int last = headersAndPayload.writerIndex() - 1;
++        headersAndPayload.setByte(last, headersAndPayload.getByte(last) ^ 0x1);
++
++        producer.publishTxnMessage(new TxnID(1L, 2L), 1L, 5L, 5L, headersAndPayload, 1L, false, false);
++
++        verify(topic, never()).publishTxnMessage(any(), any(), any());
++        verify(commandSender, times(1)).sendSendError(eq(1L), eq(5L), eq(ServerError.ChecksumError), anyString());
++        verify(commandSender, never())
++                .sendSendReceiptResponse(anyLong(), anyLong(), anyLong(), anyLong(), anyLong());
++        verify(cnx, times(1)).completedSendOperation(anyBoolean(), anyInt());
++        assertEquals(producer.getPendingPublishAcks(), 0L);
++    }
++}

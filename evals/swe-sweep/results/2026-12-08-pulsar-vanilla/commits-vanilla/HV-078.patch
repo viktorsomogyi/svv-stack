@@ -1,0 +1,21 @@
+# HV-78: TenantsBase.internalDeleteTenantForcefully: return after failing to issue namespace deletes
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
+index 5bd9dc8..9ddbb5e 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TenantsBase.java
+@@ -95,6 +95,7 @@ public class TenantsBase extends PulsarWebResource {
+             validateSuperUserAccess();
+         } catch (Exception e) {
+             asyncResponse.resume(e);
++            return;
+         }
+ 
+         tenantResources().getTenantAsync(tenant).whenComplete((tenantInfo, e) -> {
+@@ -310,6 +311,7 @@ public class TenantsBase extends PulsarWebResource {
+         } catch (Exception e) {
+             log.error("[{}] Failed to force delete namespaces {}", clientAppId(), namespaces, e);
+             asyncResponse.resume(new RestException(e));
++            return;
+         }
+ 
+         FutureUtil.waitForAll(futures).handle((result, exception) -> {
