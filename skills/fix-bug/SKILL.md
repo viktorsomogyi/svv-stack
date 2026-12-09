@@ -58,9 +58,7 @@ well above how long the command normally takes, such as
 command that hangs is a result: record the command and how long it ran, then
 stop waiting. Treat a hang as reproducing the bug only when the bug is a hang.
 
-Keep a short running log for the report: the bug, the reproducing test, the
-alternatives and the chosen one, the estimate, the bypass check and the
-variant sites, and the review findings and what you did with each.
+Keep a short running log of what the report needs.
 
 ## 1. Verify the bug is real
 
@@ -159,7 +157,6 @@ message. Include the attribution trailers the repo or session asks for.
 Run the `review-loop` skill on `HEAD` with these inputs:
 
 - The base commit you recorded, so the review covers only this fix.
-- The commit options the caller gave, if any.
 - The requirements: the expected behavior from the bug description.
 - The chosen approach from step 3, its scope, and the rejected alternatives.
 - The paths to the bad state that the bypass check covered, and the variant
@@ -184,9 +181,7 @@ Keep the loop's report for your report.
 
 ## 8. Strip comments again
 
-If `git diff <base>` adds no comment lines, skip this step. Otherwise run
-`comment-sicko` again on `git diff <base>`, apply its removals, rerun the
-tests if code changed, and amend the commit.
+Repeat step 5, then amend the commit if anything changed.
 
 ## Report
 

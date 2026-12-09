@@ -4,20 +4,9 @@
 
 Use equivalent structured native outputs, JSON, or Markdown. Where permitted,
 give each worker its own file, and keep the manifest and ledger
-coordinator-owned. Concurrent workers never share a writable file. Use one
-revision or explicitly identified workspace snapshot throughout.
-
-The ledger lives in a file outside the tracked tree, by default
-`$(git rev-parse --git-dir)/svv-stack/<run_id>/ledger.json`. Write it after
-every wave, every verification batch and every fix. After a context compaction
-or a resumed session, read it before anything else and continue from it; don't
-rebuild it from memory or the transcript.
-
-A later invocation over the same scope continues the run when the ledger's
-`revision` is an ancestor of `HEAD` and every commit since is in its
-`fix_queue`, or when the caller says so. It keeps `revision` as the run's
-starting point, appends to `waves` with each wave's own `revision` and
-`invocation` number, and counts the stop rule over all of `waves`.
+coordinator-owned. Concurrent workers never share a writable file. Step 1 of
+`SKILL.md` says where the ledger lives, when to write it, and when a run
+continues.
 
 ```json
 {
@@ -92,7 +81,7 @@ the rest. Never merge a candidate that cites no location into one that does.
 > behavior, affected path, and impact. Include evidence a separate reviewer
 > can inspect. Don't modify the repository, speculate about uninspected code,
 > or invent test output. Run any command with a time limit. Do the work
-> yourself; don't spawn subagents. Return your reviewed and unreviewed files,
+> yourself; don't spawn subagents. Return your reviewed, partial and unreviewed files,
 > tests actually run, limitations, and up to the assigned number of strongest
 > candidates. Return zero if you find no concrete candidates. Flag any
 > credible candidates the cap deferred.
@@ -127,7 +116,7 @@ Omit unavailable line numbers rather than inventing them.
 > the faulty line, and quote the `file:line` of the first real, non-test caller
 > or configuration path that reaches it. Unreachable code is the most common
 > false positive. Read the relevant callers, configuration, tests, and
-> documentation, and check every guard, unreachable state, compensating
+> documentation, and check every guard, invariant, unreachable state, compensating
 > behavior, or assumption that would invalidate the claim, on every path to
 > the faulty code. Try a safe, focused reproduction where feasible, with a
 > time limit and in the foreground; if it hangs, record that as a result and
@@ -163,9 +152,16 @@ Verification record:
 }
 ```
 
-`confidence` runs from 0 to 10. A confirmed verdict needs a `first_link`.
-`refute_reason` is `n/a` unless the verdict is refuted. Use `unreachable` for a
-real defect that no caller or realistic configuration reaches, and
+`confidence` runs from 0 to 10. The verdicts:
+
+- **Confirmed:** a reproduced failure or a decisive reachable trace, and a
+  `first_link` that quotes a real, non-test caller or configuration path.
+- **Refuted:** specific counterevidence invalidates the claim, and
+  `refute_reason` names it. Otherwise `refute_reason` is `n/a`.
+- **Inconclusive:** insufficient or conflicting evidence.
+
+Use `unreachable` for a real defect that no caller or realistic configuration
+reaches; the report lists those as latent defects. Use
 `implausible_trigger` when it's reachable only under conditions that can't
 occur in practice.
 
