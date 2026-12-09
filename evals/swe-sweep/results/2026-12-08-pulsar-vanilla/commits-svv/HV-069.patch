@@ -1,0 +1,157 @@
+# HV-69: parse customSchemaInputs as ConsumerConfig JSON on function update
+# Shared with other commits (combined final diff): pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java [HV-56,HV-69,HV-77]
+diff --git a/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java b/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java
+index dfb0b9e..8d2a278 100644
+--- a/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java
++++ b/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java
+@@ -238,6 +238,12 @@ public class FunctionConfigUtils {
+             }
+             sinkSpecBuilder.setProducerSpec(pbldr.build());
+         }
++        if (functionConfig.getBatchBuilder() != null) {
++            Function.ProducerSpec.Builder builder = sinkSpecBuilder.getProducerSpec() != null
++                    ? sinkSpecBuilder.getProducerSpec().toBuilder()
++                    : Function.ProducerSpec.newBuilder();
++            sinkSpecBuilder.setProducerSpec(builder.setBatchBuilder(functionConfig.getBatchBuilder()).build());
++        }
+         functionDetailsBuilder.setSink(sinkSpecBuilder);
+ 
+         if (functionConfig.getTenant() != null) {
+@@ -364,6 +370,7 @@ public class FunctionConfigUtils {
+             consumerConfig.setRegexPattern(input.getValue().getIsRegexPattern());
+             consumerConfig.setSchemaProperties(input.getValue().getSchemaPropertiesMap());
+             consumerConfig.setPoolMessages(input.getValue().getPoolMessages());
++            consumerConfig.setConsumerProperties(input.getValue().getConsumerPropertiesMap());
+             consumerConfigMap.put(input.getKey(), consumerConfig);
+         }
+         functionConfig.setInputSpecs(consumerConfigMap);
+@@ -872,6 +879,8 @@ public class FunctionConfigUtils {
+ 
+         if (mergedConfig.getInputSpecs() == null) {
+             mergedConfig.setInputSpecs(new HashMap<>());
++        } else {
++            mergedConfig.setInputSpecs(new HashMap<>(mergedConfig.getInputSpecs()));
+         }
+ 
+         if (newConfig.getInputs() != null) {
+@@ -896,12 +905,18 @@ public class FunctionConfigUtils {
+             });
+         }
+         if (newConfig.getCustomSchemaInputs() != null) {
+-            newConfig.getCustomSchemaInputs().forEach((topicName, schemaClassname) -> {
+-                newConfig.getInputSpecs().put(topicName,
+-                        ConsumerConfig.builder()
+-                                .schemaType(schemaClassname)
+-                                .isRegexPattern(false)
+-                                .build());
++            newConfig.getCustomSchemaInputs().forEach((topicName, conf) -> {
++                try {
++                    ConsumerConfig consumerConfig = OBJECT_MAPPER.readValue(conf, ConsumerConfig.class);
++                    newConfig.getInputSpecs().put(topicName, ConsumerConfig.builder()
++                            .schemaType(consumerConfig.getSchemaType())
++                            .schemaProperties(consumerConfig.getSchemaProperties())
++                            .consumerProperties(consumerConfig.getConsumerProperties())
++                            .isRegexPattern(false)
++                            .build());
++                } catch (JsonProcessingException e) {
++                    throw new IllegalArgumentException(String.format("Incorrect custom schema inputs,Topic %s ", topicName));
++                }
+             });
+         }
+         if (!newConfig.getInputSpecs().isEmpty()) {
+diff --git a/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsCustomSchemaInputsUpdateTest.java b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsCustomSchemaInputsUpdateTest.java
+new file mode 100644
+index 0000000..f9b6065
+--- /dev/null
++++ b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsCustomSchemaInputsUpdateTest.java
+@@ -0,0 +1,90 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.utils;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertNull;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.Map;
++import org.apache.pulsar.common.functions.ConsumerConfig;
++import org.apache.pulsar.common.functions.FunctionConfig;
++import org.testng.annotations.Test;
++
++public class FunctionConfigUtilsCustomSchemaInputsUpdateTest {
++
++    private FunctionConfig createFunctionConfig() {
++        FunctionConfig functionConfig = new FunctionConfig();
++        functionConfig.setTenant("test-tenant");
++        functionConfig.setNamespace("test-namespace");
++        functionConfig.setName("test-function");
++        functionConfig.setClassName("org.example.Fn");
++        functionConfig.setRuntime(FunctionConfig.Runtime.JAVA);
++        Map<String, ConsumerConfig> inputSpecs = new HashMap<>();
++        inputSpecs.put("in", ConsumerConfig.builder().isRegexPattern(false).schemaType("avro")
++                .schemaProperties(Collections.singletonMap("k", "v")).build());
++        functionConfig.setInputSpecs(inputSpecs);
++        return functionConfig;
++    }
++
++    @Test
++    public void testUpdateWithJsonCustomSchemaInputs() {
++        FunctionConfig existingConfig = createFunctionConfig();
++        FunctionConfig newConfig = createFunctionConfig();
++        newConfig.setInputSpecs(new HashMap<>());
++        newConfig.setCustomSchemaInputs(Collections.singletonMap("in",
++                "{\"schemaType\":\"avro\",\"schemaProperties\":{\"k\":\"v\"}}"));
++
++        FunctionConfig merged = FunctionConfigUtils.validateUpdate(existingConfig, newConfig);
++
++        ConsumerConfig consumerConfig = merged.getInputSpecs().get("in");
++        assertEquals(consumerConfig.getSchemaType(), "avro");
++        assertEquals(consumerConfig.getSchemaProperties(), Collections.singletonMap("k", "v"));
++    }
++
++    @Test(expectedExceptions = IllegalArgumentException.class,
++            expectedExceptionsMessageRegExp = "Incorrect custom schema inputs,Topic in ")
++    public void testUpdateWithInvalidCustomSchemaInputs() {
++        FunctionConfig existingConfig = createFunctionConfig();
++        FunctionConfig newConfig = createFunctionConfig();
++        newConfig.setInputSpecs(new HashMap<>());
++        newConfig.setCustomSchemaInputs(Collections.singletonMap("in", "not-json"));
++        FunctionConfigUtils.validateUpdate(existingConfig, newConfig);
++    }
++
++    @Test
++    public void testUpdateWithJsonCustomSchemaInputsIgnoresNonSchemaFields() {
++        FunctionConfig existingConfig = createFunctionConfig();
++        FunctionConfig newConfig = createFunctionConfig();
++        newConfig.setInputSpecs(new HashMap<>());
++        newConfig.setCustomSchemaInputs(Collections.singletonMap("in",
++                "{\"schemaType\":\"avro\",\"schemaProperties\":{\"k\":\"v\"},"
++                        + "\"consumerProperties\":{\"c\":\"d\"},\"receiverQueueSize\":5,"
++                        + "\"serdeClassName\":\"org.example.Serde\"}"));
++
++        FunctionConfig merged = FunctionConfigUtils.validateUpdate(existingConfig, newConfig);
++
++        ConsumerConfig consumerConfig = merged.getInputSpecs().get("in");
++        assertEquals(consumerConfig.getSchemaType(), "avro");
++        assertEquals(consumerConfig.getSchemaProperties(), Collections.singletonMap("k", "v"));
++        assertEquals(consumerConfig.getConsumerProperties(), Collections.singletonMap("c", "d"));
++        assertNull(consumerConfig.getSerdeClassName());
++        assertNull(consumerConfig.getReceiverQueueSize());
++    }
++}

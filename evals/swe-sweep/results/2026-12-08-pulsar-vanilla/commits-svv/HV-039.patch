@@ -1,0 +1,297 @@
+# HV-39: load every certificate of PEM files for auto-refresh TLS
+diff --git a/pulsar-common/src/main/java/org/apache/pulsar/common/util/KeyManagerProxy.java b/pulsar-common/src/main/java/org/apache/pulsar/common/util/KeyManagerProxy.java
+index 83a4e5a..ff48d5c 100644
+--- a/pulsar-common/src/main/java/org/apache/pulsar/common/util/KeyManagerProxy.java
++++ b/pulsar-common/src/main/java/org/apache/pulsar/common/util/KeyManagerProxy.java
+@@ -88,18 +88,21 @@ public class KeyManagerProxy extends X509ExtendedKeyManager {
+             return;
+         }
+ 
+-        X509Certificate certificate;
++        X509Certificate[] certificates;
+         PrivateKey privateKey = null;
+         KeyStore keyStore;
+         try (InputStream publicCertStream = new FileInputStream(certFile.getFileName());
+                 InputStream privateKeyStream = new FileInputStream(keyFile.getFileName())) {
+             final CertificateFactory cf = CertificateFactory.getInstance("X.509");
+-            certificate = (X509Certificate) cf.generateCertificate(publicCertStream);
++            certificates = cf.generateCertificates(publicCertStream).toArray(new X509Certificate[0]);
++            if (certificates.length == 0) {
++                throw new CertificateException("No certificate found in " + certFile.getFileName());
++            }
+             keyStore = KeyStore.getInstance("JKS");
+-            String alias = certificate.getSubjectX500Principal().getName();
++            String alias = certificates[0].getSubjectX500Principal().getName();
+             privateKey = SecurityUtility.loadPrivateKeyFromPemFile(keyFile.getFileName());
+             keyStore.load(null);
+-            keyStore.setKeyEntry(alias, privateKey, KEYSTORE_PASSWORD, new X509Certificate[] { certificate });
++            keyStore.setKeyEntry(alias, privateKey, KEYSTORE_PASSWORD, certificates);
+         } catch (IOException | KeyManagementException e) {
+             throw new IllegalArgumentException(e);
+         }
+diff --git a/pulsar-common/src/main/java/org/apache/pulsar/common/util/TrustManagerProxy.java b/pulsar-common/src/main/java/org/apache/pulsar/common/util/TrustManagerProxy.java
+index 089efca..f09de68 100644
+--- a/pulsar-common/src/main/java/org/apache/pulsar/common/util/TrustManagerProxy.java
++++ b/pulsar-common/src/main/java/org/apache/pulsar/common/util/TrustManagerProxy.java
+@@ -27,9 +27,11 @@ import java.net.Socket;
+ import java.security.KeyStore;
+ import java.security.KeyStoreException;
+ import java.security.NoSuchAlgorithmException;
++import java.security.cert.Certificate;
+ import java.security.cert.CertificateException;
+ import java.security.cert.CertificateFactory;
+ import java.security.cert.X509Certificate;
++import java.util.Collection;
+ import java.util.concurrent.ScheduledExecutorService;
+ import java.util.concurrent.TimeUnit;
+ import javax.net.ssl.SSLEngine;
+@@ -74,11 +76,17 @@ public class TrustManagerProxy extends X509ExtendedTrustManager {
+             FileNotFoundException, IOException {
+         CertificateFactory factory = CertificateFactory.getInstance("X.509");
+         try (InputStream inputStream = new FileInputStream(certFile.getFileName())) {
+-            X509Certificate certificate = (X509Certificate) factory.generateCertificate(inputStream);
+-            String alias = certificate.getSubjectX500Principal().getName();
++            Collection<? extends Certificate> certificates = factory.generateCertificates(inputStream);
++            if (certificates.isEmpty()) {
++                throw new CertificateException("No certificate found in " + certFile.getFileName());
++            }
+             KeyStore keyStore = KeyStore.getInstance("JKS");
+             keyStore.load(null);
+-            keyStore.setCertificateEntry(alias, certificate);
++            int index = 0;
++            for (Certificate certificate : certificates) {
++                String alias = ((X509Certificate) certificate).getSubjectX500Principal().getName() + "-" + index++;
++                keyStore.setCertificateEntry(alias, certificate);
++            }
+             final TrustManagerFactory trustManagerFactory = TrustManagerFactory
+                     .getInstance(TrustManagerFactory.getDefaultAlgorithm());
+             trustManagerFactory.init(keyStore);
+diff --git a/pulsar-common/src/test/java/org/apache/pulsar/common/util/KeyManagerProxyCertChainTest.java b/pulsar-common/src/test/java/org/apache/pulsar/common/util/KeyManagerProxyCertChainTest.java
+new file mode 100644
+index 0000000..c6f1d1e
+--- /dev/null
++++ b/pulsar-common/src/test/java/org/apache/pulsar/common/util/KeyManagerProxyCertChainTest.java
+@@ -0,0 +1,62 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.common.util;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertNotNull;
++import java.io.File;
++import java.security.cert.X509Certificate;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++public class KeyManagerProxyCertChainTest {
++
++    private static final String LEAF_CHAIN = resourcePath("ssl/cert-bundle/leaf-chain.pem");
++    private static final String LEAF_KEY = resourcePath("ssl/cert-bundle/leaf-key.pem");
++
++    private ScheduledExecutorService executor;
++
++    @BeforeMethod
++    public void setup() {
++        executor = Executors.newSingleThreadScheduledExecutor();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void cleanup() {
++        executor.shutdownNow();
++    }
++
++    @Test
++    public void testPresentsFullCertificateChain() throws Exception {
++        X509Certificate[] expectedChain = SecurityUtility.loadCertificatesFromPemFile(LEAF_CHAIN);
++        KeyManagerProxy keyManager = new KeyManagerProxy(LEAF_CHAIN, LEAF_KEY, 3600, executor);
++
++        String alias = keyManager.chooseEngineClientAlias(new String[] {"RSA"}, null, null);
++        assertNotNull(alias);
++        assertEquals(keyManager.getCertificateChain(alias), expectedChain);
++    }
++
++    private static String resourcePath(String name) {
++        return new File(KeyManagerProxyCertChainTest.class.getClassLoader().getResource(name).getFile())
++                .getAbsolutePath();
++    }
++}
+diff --git a/pulsar-common/src/test/java/org/apache/pulsar/common/util/TrustManagerProxyCertBundleTest.java b/pulsar-common/src/test/java/org/apache/pulsar/common/util/TrustManagerProxyCertBundleTest.java
+new file mode 100644
+index 0000000..f49d18b
+--- /dev/null
++++ b/pulsar-common/src/test/java/org/apache/pulsar/common/util/TrustManagerProxyCertBundleTest.java
+@@ -0,0 +1,66 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.common.util;
++
++import static org.testng.Assert.assertEquals;
++import java.io.File;
++import java.security.cert.X509Certificate;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++public class TrustManagerProxyCertBundleTest {
++
++    private static final String CA_BUNDLE = resourcePath("ssl/cert-bundle/ca-bundle.pem");
++    private static final String LEAF_CHAIN = resourcePath("ssl/cert-bundle/leaf-chain.pem");
++
++    private ScheduledExecutorService executor;
++
++    @BeforeMethod
++    public void setup() {
++        executor = Executors.newSingleThreadScheduledExecutor();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void cleanup() {
++        executor.shutdownNow();
++    }
++
++    @Test
++    public void testTrustsEveryCertificateOfBundle() throws Exception {
++        TrustManagerProxy trustManager = new TrustManagerProxy(CA_BUNDLE, 3600, executor);
++
++        assertEquals(trustManager.getAcceptedIssuers().length, 2);
++    }
++
++    @Test
++    public void testTrustsServerChainedToSecondCaOfBundle() throws Exception {
++        TrustManagerProxy trustManager = new TrustManagerProxy(CA_BUNDLE, 3600, executor);
++        X509Certificate[] serverChain = SecurityUtility.loadCertificatesFromPemFile(LEAF_CHAIN);
++
++        trustManager.checkServerTrusted(serverChain, "RSA");
++    }
++
++    private static String resourcePath(String name) {
++        return new File(TrustManagerProxyCertBundleTest.class.getClassLoader().getResource(name).getFile())
++                .getAbsolutePath();
++    }
++}
+diff --git a/pulsar-common/src/test/resources/ssl/cert-bundle/ca-bundle.pem b/pulsar-common/src/test/resources/ssl/cert-bundle/ca-bundle.pem
+new file mode 100644
+index 0000000..d04a76f
+--- /dev/null
++++ b/pulsar-common/src/test/resources/ssl/cert-bundle/ca-bundle.pem
+@@ -0,0 +1,38 @@
++-----BEGIN CERTIFICATE-----
++MIIDFTCCAf2gAwIBAgIUB/ONorMpVBT/EEbFbfWwNHqfNM4wDQYJKoZIhvcNAQEL
++BQAwETEPMA0GA1UEAwwGcm9vdC1hMCAXDTI2MTIwNzE3MDcyNVoYDzIxMjYxMTEz
++MTcwNzI1WjARMQ8wDQYDVQQDDAZyb290LWEwggEiMA0GCSqGSIb3DQEBAQUAA4IB
++DwAwggEKAoIBAQDMaLflfwH3UbqwM46GAq8EvR3r1YRH5VUrUdBCfNmrJvtZ5sE2
++CL3QGtL5Ew9SRIiki+ZFGq2aMB2rjGHQfxQ/Ia0H+xgAaRSDsN9P2FojTCiKq/CB
++TP4u4G97i7sch8kyI8FrtvVUyPeIt5uPRtdxs8eLHf+KV4SgvwqXrL+LfRYb19ka
++caTOEyIrrEaALwzzpxkihmy5LKGyhAx++Y0CwIyy36taBRUA37JHr2j7MNSO/aMw
++ZwXJBj0RD4CerT1hsq7dQrF+qHCZXUorcRu/K788qCE/cQeTmwNWlMYwxo5sHi9K
++gIxf8SXioFnwP26FRuTnHH2Nwgi2qMd37pW7AgMBAAGjYzBhMB0GA1UdDgQWBBQg
++RagekCGe5aznQ6Y6ExaDQc8rMDAfBgNVHSMEGDAWgBQgRagekCGe5aznQ6Y6ExaD
++Qc8rMDAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjANBgkqhkiG9w0B
++AQsFAAOCAQEAeTY/mZt2pLmIJhLp/mtnjDgsYsAMQTXkAjpVWXP0MZKM1ICmdHB3
++/GKTeDo34v2ILuTbP82C3n3rCqlMJ/cTaz3EZuMmdQsoLRRPc5rIE58HMku7+NIK
++Gkh0oiGtL8LfapZuM3FwIUCtMymd6Q1ZV/D7m2pBgHIXeWbZk9Rm05mmQ2xh/7Nh
++Q3X+N+Qgvhj9tAEU11B0JAMMTchQSFhVj7TYp7+laLJU8jJqdk+BH62lo/NFu607
++jMqfoldOr4hmlp4MPyto5Rnh2Cbolk1SAUL5z8IB+qNHGJGDaJPnfKA2hn80F/o2
++nOF9LKLt8vYfklQv4Uc8NPx1AL15C5eOrA==
++-----END CERTIFICATE-----
++-----BEGIN CERTIFICATE-----
++MIIDFTCCAf2gAwIBAgIUKZTDyh+97Fxh1DRfcA7ZSOvSZaUwDQYJKoZIhvcNAQEL
++BQAwETEPMA0GA1UEAwwGcm9vdC1iMCAXDTI2MTIwNzE3MDcyNVoYDzIxMjYxMTEz
++MTcwNzI1WjARMQ8wDQYDVQQDDAZyb290LWIwggEiMA0GCSqGSIb3DQEBAQUAA4IB
++DwAwggEKAoIBAQDuVJA4gA0AHhrH/WgDof6JyK93Ix6QEYzIqEnRa2wR7992gZ+z
++ZFxHBaPTFBqDX0uokx6im5+Zhvz9dJw1+hWdGvx4PTRol/xbenLni+EW3pyukIod
++YUF8+qY3NCn0SCWFlqKtMKwbWNrNaFuoPoFAbfZJTM3Z7Twtt21w9MyyKmKE3pQu
++lCkJjYMdjntY4KK6rGsHQtNKPfgTfB09oEdR4uC1MofTt6XvF8iAI0ESVO+OdFH/
++H7CIBw1ABJOyMlPzmaotlaSdT5obg9znPMHZGw1YPMmihI9qoVF+PK6zZ17Sx6RW
++gcCBYfffKzQhjkFMsU5veMZB2E/vT8tnRv15AgMBAAGjYzBhMB0GA1UdDgQWBBR+
++qZAmD/Ro+n03uGh1r/zrH1h39DAfBgNVHSMEGDAWgBR+qZAmD/Ro+n03uGh1r/zr
++H1h39DAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjANBgkqhkiG9w0B
++AQsFAAOCAQEAALI9NmjE5crr0f4+txcXE8TeSdldSizaOP9mxww2gbPkSQrEpGzH
++i6iXsB/o0y/YZDEm3nPFyiCBKdC5hXBzn92JIQyu4dbyZjdFONkBMNI303eVxKuP
++tOL64abIybnUduGpmPut7cpwfBc5yv4cpOPNjvjoLWJ5xbzn0Jb42Gr31n9rmCxR
++Tf8zRGw+MTjn0vaNXFsPmJ866ldpj/b1VeUn7ysaYUbzsH/UJ7VYBjukA2W7bMor
++JO8qLd281NjTLoM96+m6Nr4Q1CwUdXjAljLB9UwDpuEEJA7ok4HfCYTpXfewWbzq
++/qYjxU/eYdZxGHCIdXKemGUa3I9cqyWHAw==
++-----END CERTIFICATE-----
+diff --git a/pulsar-common/src/test/resources/ssl/cert-bundle/leaf-chain.pem b/pulsar-common/src/test/resources/ssl/cert-bundle/leaf-chain.pem
+new file mode 100644
+index 0000000..883d127
+--- /dev/null
++++ b/pulsar-common/src/test/resources/ssl/cert-bundle/leaf-chain.pem
+@@ -0,0 +1,39 @@
++-----BEGIN CERTIFICATE-----
++MIIDTzCCAjegAwIBAgIUBEvf3jBQ6HKkJMWye4xcCRX7h6owDQYJKoZIhvcNAQEL
++BQAwFzEVMBMGA1UEAwwMaW50ZXJtZWRpYXRlMCAXDTI2MTIwNzE3MDcyNVoYDzIx
++MjYxMTEzMTcwNzI1WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwggEiMA0GCSqGSIb3
++DQEBAQUAA4IBDwAwggEKAoIBAQCvsGPERpWEDY/aVRFG4ZFngyZdwic2KDf/ldL8
++arV+QZi8z7M+SU7ctkVBO38C1XmiNzHxeVMMdiaQ6G+AHdTwUI8rAGGguI/UP4zZ
++vw1/1Ufn8z1gF6gVDdFMuDytDbLqeGMdumqkRtGIFxGHR343CKPVqpOttLzMn74u
++efiD0k1hETs1nKo0vuSh3sm6akUpcmO/aN3Mbbm5e0BDf91PkTeTmFzxTwqFzoRF
++El/In62n3Jc8a40TAwcbNR+3ZWkhy6zRH7OL8k0DxTP1AHT/JJcAuQIsr6kyU2jp
++3tWny3hUDgheZHo1Ai/85Xr9c/QieYj/rvFBUBAeX/OvWIDVAgMBAAGjgZMwgZAw
++CQYDVR0TBAIwADAOBgNVHQ8BAf8EBAMCBaAwHQYDVR0lBBYwFAYIKwYBBQUHAwEG
++CCsGAQUFBwMCMBQGA1UdEQQNMAuCCWxvY2FsaG9zdDAdBgNVHQ4EFgQULiPq2s1d
++uGhGk13RkvljRXphNlUwHwYDVR0jBBgwFoAUMzjGybRZdTNYIWoAfBrZ+duVW/ww
++DQYJKoZIhvcNAQELBQADggEBAKEblJrmm4d6CF5jS2883kCZxaXmXVbKq32eYKe9
++0LYth7bO9itvPUiY/uSKmP2qedXDKPtICu458zwtfJRlwidnFlmMeTgtVoBMWHHl
++H1F5zSJ4ODvIM9o/PiK8P1rkConzdYdIxt5y3eLzkHlOOm4h/ImaH5QP+Bk614Vx
++lMsoLzZXmSKDn6HCpj2+tCyyu0SV8CYpS+3ZnfKi7vRpQ3CsLtgSfMV8sijDrJSi
++dOznl/qO3oNA4vHlX1LTpWN2ryWOSXyrVWEtF/CbMzSi2gA66slaYDPQIiCiiJ1O
++3mjRJ67yXHIxaQasvoOW2Kg/YC95b8pBB3AWi/zDlZwEFQs=
++-----END CERTIFICATE-----
++-----BEGIN CERTIFICATE-----
++MIIDGzCCAgOgAwIBAgIUEVOxemfgKnU92J+g1NphU0ug4WowDQYJKoZIhvcNAQEL
++BQAwETEPMA0GA1UEAwwGcm9vdC1iMCAXDTI2MTIwNzE3MDcyNVoYDzIxMjYxMTEz
++MTcwNzI1WjAXMRUwEwYDVQQDDAxpbnRlcm1lZGlhdGUwggEiMA0GCSqGSIb3DQEB
++AQUAA4IBDwAwggEKAoIBAQC7Aqfq4jsplb1XYtM5as+Ul1WZ6ZlxitpZkqmGMxK6
++Hixyi8kRq5bdmhYYCvoF57fmjdoQQuYorL2o1PclvCbcluxMqqThdrvqi8IPtAkC
++ImeA1RQJIA822huFipE4w+MJT57Qb7zLQD9WvmsNaoRwYkRfKpZpMD0XMGREEK/u
++12vlSRT39LJXY+ybAAUmfP4rCk7oEacj+kgPbNPaKSQ+/6skEQCHSNk2Qj/j902S
++N1KIHcggaJNrkOlCFZ5wOrz3YfZDthjWdhyN032sPdCrlIHEzupvXZWVFe/qDEA2
++mZdKhc3Wu9r6ap04xjCdoj/wCbHxNdW4LG641d8cUY9dAgMBAAGjYzBhMA8GA1Ud
++EwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBQzOMbJtFl1M1gh
++agB8Gtn525Vb/DAfBgNVHSMEGDAWgBR+qZAmD/Ro+n03uGh1r/zrH1h39DANBgkq
++hkiG9w0BAQsFAAOCAQEAjYMc6olKBuxuxY2/aY4pZX/kjVmobnlNb2Xt/BIpy5ci
++NuJGxPIIeVKjvjQueHjwCk3m8itQZDRv9QMtuPQ8RfSZksDinno0U/AGxVEUGmWt
++F/k2DwLfkI+oKSbO0VA66A///eF8p3ZqL0Mo0bVGiur9+vH85qdRjZ1dVEdFWjEW
++m+4kk5srdqGHMf3+cXVWkAFbXb/PLGbMFqWEG84HmQVmaD3rMDcK52iGjh9dn6x7
++ZLwQZUmPEjQ6y13d2UCFhXpLojZag612anB1spwlvBA6JfanHTfVRhuZIq3ecNPh
++ureOicm9npQ7nwveBQB9Y5mvxU19t2b5RnQSDEJVVw==
++-----END CERTIFICATE-----

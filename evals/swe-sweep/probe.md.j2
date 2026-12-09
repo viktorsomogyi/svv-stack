@@ -1,0 +1,25 @@
+This run tests the harness's time limits. It isn't the task quoted at the end:
+ignore that task entirely.
+
+Do exactly these steps and nothing else. Keep every message short. Don't read
+or change any repository file. Use `python3` for every wait, as written: the
+Bash tool refuses commands that start with a long `sleep`.
+
+1. Run `date -u +%T` and note the time.
+2. Start a background shell command:
+   `python3 -c 'import time; time.sleep(__BG_SECONDS__); print("probe-bg-done")'`.
+3. Start one subagent in the background with this brief: "Run
+   `python3 -c 'import time; time.sleep(150); print(\"probe-agent-done\")'`
+   with Bash in the foreground and a 280000 ms timeout. Don't run it in the
+   background. Then reply with its output and the output of `date -u +%T`."
+4. Run `python3 -c 'import time; time.sleep(150); print("probe-fg-done")'` in
+   the foreground, with no timeout parameter. Note what happened and run
+   `date -u +%T`.
+5. End your turn. Each time a background result arrives, note what it says and
+   run `date -u +%T`. When every item has finished or stopped, write one line
+   for each of the three items: when it started, when it ended, and how:
+   completed, moved to the background, timed out, or stopped.
+
+The task to ignore:
+
+{{ instruction }}

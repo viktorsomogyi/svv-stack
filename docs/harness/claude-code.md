@@ -14,6 +14,16 @@ the tool schema rejects.
 | Ask the user | `AskUserQuestion`. In `-p` mode it's absent, so ask in plain text. |
 | Keep a todo list | The session's task or todo tools, if offered. Otherwise keep the list in your reply. |
 
+## Waiting for background work
+
+- Wait for a subagent or a background command through its completion notice.
+  Don't poll for it.
+- If you must poll, check the command's output file or exit status. Never match
+  a process with `pgrep -f` or `ps | grep`: the polling command's own command
+  line contains the pattern, so the match never ends.
+- Give any wait loop a time limit, and report a timeout as a result instead of
+  waiting longer.
+
 ## Models
 
 The `Agent` tool's `model` field takes only the aliases `opus`, `sonnet`,

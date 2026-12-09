@@ -1,0 +1,14 @@
+# HV-63: C++ ClientConnection: validate TLS hostname against the service URL host
+diff --git a/pulsar-client-cpp/lib/ClientConnection.cc b/pulsar-client-cpp/lib/ClientConnection.cc
+index e6cab07..6b5479a 100644
+--- a/pulsar-client-cpp/lib/ClientConnection.cc
++++ b/pulsar-client-cpp/lib/ClientConnection.cc
+@@ -203,7 +203,7 @@ ClientConnection::ClientConnection(const std::string& logicalAddress, const std:
+ 
+             if (clientConfiguration.isValidateHostName()) {
+                 LOG_DEBUG("Validating hostname for " << serviceUrl.host() << ":" << serviceUrl.port());
+-                ctx.set_verify_callback(boost::asio::ssl::rfc2818_verification(physicalAddress));
++                ctx.set_verify_callback(boost::asio::ssl::rfc2818_verification(serviceUrl.host()));
+             }
+ 
+             std::string trustCertFilePath = clientConfiguration.getTlsTrustCertsFilePath();

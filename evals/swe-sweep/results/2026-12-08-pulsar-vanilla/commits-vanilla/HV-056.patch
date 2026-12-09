@@ -1,0 +1,15 @@
+# HV-56: KinesisSink: schedule publish retry backoff in milliseconds
+# Shared with other commits (combined final diff): pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java [HV-55,HV-56]
+diff --git a/pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java b/pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java
+index 217ebb6..2ba648e 100644
+--- a/pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java
++++ b/pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java
+@@ -273,7 +273,7 @@ public class KinesisSink extends AbstractAwsConnector implements Sink<byte[]> {
+                 LOG.info("[{}] Retry to publish message for replicator of {}-{} after {} ms.", kinesisSink.streamName,
+                         resultContext.getPartitionId(), resultContext.getRecordSequence(), nextDelay);
+                 kinesisSink.scheduledExecutor.schedule(() -> kinesisSink.sendUserRecord(this),
+-                        nextDelay, TimeUnit.MICROSECONDS);
++                        nextDelay, TimeUnit.MILLISECONDS);
+             } else {
+                 recycle();
+             }

@@ -1,0 +1,13 @@
+# HV-47: FileStoreBackedReadHandleImpl.closeAsync: complete future on successful close
+diff --git a/tiered-storage/file-system/src/main/java/org/apache/bookkeeper/mledger/offload/filesystem/impl/FileStoreBackedReadHandleImpl.java b/tiered-storage/file-system/src/main/java/org/apache/bookkeeper/mledger/offload/filesystem/impl/FileStoreBackedReadHandleImpl.java
+index 5221b15..12465d5 100644
+--- a/tiered-storage/file-system/src/main/java/org/apache/bookkeeper/mledger/offload/filesystem/impl/FileStoreBackedReadHandleImpl.java
++++ b/tiered-storage/file-system/src/main/java/org/apache/bookkeeper/mledger/offload/filesystem/impl/FileStoreBackedReadHandleImpl.java
+@@ -84,6 +84,7 @@ public class FileStoreBackedReadHandleImpl implements ReadHandle {
+         executor.submit(() -> {
+                 try {
+                     reader.close();
++                    promise.complete(null);
+                 } catch (IOException t) {
+                     promise.completeExceptionally(t);
+                 }

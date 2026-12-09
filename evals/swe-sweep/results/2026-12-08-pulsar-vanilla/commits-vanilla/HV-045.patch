@@ -1,0 +1,94 @@
+# HV-45: JCloudBlobStoreProvider S3 credentials: read secret from ACCESS_KEY_SECRET
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentSubscription.java [HV-45,HV-51], pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentSubscriptionRedeliverTrimTest.java [HV-45,HV-51]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentSubscription.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentSubscription.java
+index 31ba511..225d617 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentSubscription.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentSubscription.java
+@@ -1049,6 +1049,7 @@ public class PersistentSubscription implements Subscription {
+ 
+     @Override
+     public void redeliverUnacknowledgedMessages(Consumer consumer, List<PositionImpl> positions) {
++        trimByMarkDeletePosition(positions);
+         Dispatcher dispatcher = getDispatcher();
+         if (dispatcher != null) {
+             dispatcher.redeliverUnacknowledgedMessages(consumer, positions);
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentSubscriptionRedeliverTrimTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentSubscriptionRedeliverTrimTest.java
+new file mode 100644
+index 0000000..aa5fa3b
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/persistent/PersistentSubscriptionRedeliverTrimTest.java
+@@ -0,0 +1,61 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service.persistent;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyList;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.verify;
++import static org.testng.Assert.assertEquals;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++import org.apache.bookkeeper.mledger.ManagedCursor;
++import org.apache.bookkeeper.mledger.impl.PositionImpl;
++import org.apache.pulsar.broker.service.Consumer;
++import org.apache.pulsar.broker.service.Dispatcher;
++import org.mockito.ArgumentCaptor;
++import org.mockito.Mockito;
++import org.powermock.reflect.Whitebox;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker")
++public class PersistentSubscriptionRedeliverTrimTest {
++
++    @Test
++    @SuppressWarnings("unchecked")
++    public void testRedeliverSkipsPositionsBeforeMarkDelete() {
++        PersistentSubscription sub = mock(PersistentSubscription.class, Mockito.CALLS_REAL_METHODS);
++        ManagedCursor cursor = mock(ManagedCursor.class);
++        doReturn(new PositionImpl(1, 5)).when(cursor).getMarkDeletedPosition();
++        Dispatcher dispatcher = mock(Dispatcher.class);
++        Whitebox.setInternalState(sub, "cursor", cursor);
++        Whitebox.setInternalState(sub, "dispatcher", dispatcher);
++
++        List<PositionImpl> positions = new ArrayList<>(Arrays.asList(
++                new PositionImpl(1, 3), new PositionImpl(1, 5), new PositionImpl(1, 6), new PositionImpl(2, 0)));
++        Consumer consumer = mock(Consumer.class);
++        sub.redeliverUnacknowledgedMessages(consumer, positions);
++
++        ArgumentCaptor<List> captor = ArgumentCaptor.forClass(List.class);
++        verify(dispatcher).redeliverUnacknowledgedMessages(any(Consumer.class), (List<PositionImpl>) captor.capture());
++        assertEquals(captor.getValue(), Arrays.asList(new PositionImpl(1, 6), new PositionImpl(2, 0)));
++    }
++}
+diff --git a/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/provider/JCloudBlobStoreProvider.java b/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/provider/JCloudBlobStoreProvider.java
+index a19049a..fa8fb2f 100644
+--- a/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/provider/JCloudBlobStoreProvider.java
++++ b/tiered-storage/jcloud/src/main/java/org/apache/bookkeeper/mledger/offload/jcloud/provider/JCloudBlobStoreProvider.java
+@@ -438,7 +438,7 @@ public enum JCloudBlobStoreProvider implements Serializable, ConfigValidation, B
+         if (StringUtils.isEmpty(accountName.trim())) {
+             throw new IllegalArgumentException("Couldn't get the access key id.");
+         }
+-        String accountKey = System.getenv().getOrDefault("ACCESS_KEY_ID", "");
++        String accountKey = System.getenv().getOrDefault("ACCESS_KEY_SECRET", "");
+         if (StringUtils.isEmpty(accountKey.trim())) {
+             accountKey = System.getenv().getOrDefault("ALIYUN_OSS_ACCESS_KEY_SECRET", "");
+         }

@@ -1,0 +1,23 @@
+# HV-25: ProxyService: recalculate proxy stats periodically instead of only once
+diff --git a/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyService.java b/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyService.java
+index 1960b51..3fa5770 100644
+--- a/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyService.java
++++ b/pulsar-proxy/src/main/java/org/apache/pulsar/proxy/server/ProxyService.java
+@@ -179,7 +179,7 @@ public class ProxyService implements Closeable {
+ 
+         statsExecutor = Executors
+                 .newSingleThreadScheduledExecutor(new DefaultThreadFactory("proxy-stats-executor"));
+-        statsExecutor.schedule(()->{
++        statsExecutor.scheduleAtFixedRate(()->{
+             this.clientCnxs.forEach(cnx -> {
+                 if (cnx.getDirectProxyHandler() != null
+                         && cnx.getDirectProxyHandler().getInboundChannelRequestsRate() != null) {
+@@ -189,7 +189,7 @@ public class ProxyService implements Closeable {
+             this.topicStats.forEach((topic, stats) -> {
+                 stats.calculate();
+             });
+-        }, 60, TimeUnit.SECONDS);
++        }, 60, 60, TimeUnit.SECONDS);
+         this.proxyAdditionalServlets = AdditionalServlets.load(proxyConfig);
+         if (proxyConfig.getBrokerClientAuthenticationPlugin() != null) {
+             proxyClientAuthentication = AuthenticationFactory.create(proxyConfig.getBrokerClientAuthenticationPlugin(),

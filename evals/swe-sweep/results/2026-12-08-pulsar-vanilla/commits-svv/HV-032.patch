@@ -1,0 +1,99 @@
+# HV-32: check every line for the PEM header when loading a private key
+# Shared with other commits (combined final diff): pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java [HV-32,HV-40]
+diff --git a/pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java b/pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java
+index d116cf5..74393b8 100644
+--- a/pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java
++++ b/pulsar-common/src/main/java/org/apache/pulsar/common/util/SecurityUtility.java
+@@ -248,9 +248,11 @@ public class SecurityUtility {
+         sslContexBuilder.keyManager(keyManager);
+         if (allowInsecureConnection) {
+             sslContexBuilder.trustManager(InsecureTrustManagerFactory.INSTANCE);
+-        } else {
++        } else if (StringUtils.isNotBlank(trustCertsFilePath)) {
+             TrustManagerProxy trustManager = new TrustManagerProxy(trustCertsFilePath, refreshDurationSec, executor);
+             sslContexBuilder.trustManager(trustManager);
++        } else {
++            sslContexBuilder.trustManager((File) null);
+         }
+         return sslContexBuilder.build();
+     }
+@@ -493,8 +495,9 @@ public class SecurityUtility {
+             String currentLine = null;
+ 
+             // Jump to the first line after -----BEGIN [RSA] PRIVATE KEY-----
+-            while ((currentLine = reader.readLine()) != null && !currentLine.startsWith("-----BEGIN")) {
+-                reader.readLine();
++            currentLine = reader.readLine();
++            while (currentLine != null && !currentLine.startsWith("-----BEGIN")) {
++                currentLine = reader.readLine();
+             }
+ 
+             // Stop (and skip) at the last line that has, say, -----END [RSA] PRIVATE KEY-----
+diff --git a/pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityPemLeadingLinesTest.java b/pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityPemLeadingLinesTest.java
+new file mode 100644
+index 0000000..a9c2439
+--- /dev/null
++++ b/pulsar-common/src/test/java/org/apache/pulsar/common/util/SecurityUtilityPemLeadingLinesTest.java
+@@ -0,0 +1,62 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.common.util;
++
++import static org.testng.Assert.assertEquals;
++import java.io.ByteArrayInputStream;
++import java.nio.charset.StandardCharsets;
++import java.nio.file.Files;
++import java.nio.file.Paths;
++import java.security.PrivateKey;
++import java.util.Arrays;
++import java.util.List;
++import org.testng.annotations.DataProvider;
++import org.testng.annotations.Test;
++
++public class SecurityUtilityPemLeadingLinesTest {
++
++    private static final List<String> LEADING_LINES = Arrays.asList(
++            "Bag Attributes",
++            "    localKeyID: 01",
++            "Key Attributes: <No Attributes>");
++
++    @DataProvider
++    public Object[][] leadingLineCounts() {
++        return new Object[][]{{0}, {1}, {2}, {3}};
++    }
++
++    @Test(dataProvider = "leadingLineCounts")
++    public void testLoadPrivateKeyWithLeadingLines(int leadingLineCount) throws Exception {
++        String pem = new String(Files.readAllBytes(Paths.get(
++                getClass().getClassLoader().getResource("ssl/my-ca/client-key.pem").toURI())),
++                StandardCharsets.UTF_8);
++        PrivateKey expected = SecurityUtility.loadPrivateKeyFromPemStream(
++                new ByteArrayInputStream(pem.getBytes(StandardCharsets.UTF_8)));
++
++        StringBuilder sb = new StringBuilder();
++        for (String line : LEADING_LINES.subList(0, leadingLineCount)) {
++            sb.append(line).append('\n');
++        }
++        sb.append(pem);
++
++        PrivateKey actual = SecurityUtility.loadPrivateKeyFromPemStream(
++                new ByteArrayInputStream(sb.toString().getBytes(StandardCharsets.UTF_8)));
++        assertEquals(actual.getEncoded(), expected.getEncoded());
++    }
++}

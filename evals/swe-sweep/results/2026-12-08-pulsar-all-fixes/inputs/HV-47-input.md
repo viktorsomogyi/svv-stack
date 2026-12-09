@@ -1,0 +1,5 @@
+# HV-47: read the requested scope when setting max unacked messages per consumer
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit 4356a5f (review only `git diff 4356a5f...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-47): PersistentTopicsBase.internalSetMaxUnackedMessagesOnConsumer read the local topic policies (getTopicPoliciesAsyncWithRetry(topicName)) even when isGlobal=true, then marked them global and wrote them, overwriting the global policies. Fix: getTopicPoliciesAsyncWithRetry(topicName, isGlobal) like sibling setters. Scope: that call. New test class TopicPoliciesMaxUnackedOnConsumerGlobalTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

@@ -1,0 +1,63 @@
+# HV-19: SchemaDefinitionBuilderImpl: read jsr310 flag when its own property key is present
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImpl.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImpl.java
+index fe85a55..9a2d95a 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImpl.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderImpl.java
+@@ -118,7 +118,7 @@ public class SchemaDefinitionBuilderImpl<T> implements SchemaDefinitionBuilder<T
+         if (properties.containsKey(ALWAYS_ALLOW_NULL)) {
+             alwaysAllowNull = Boolean.parseBoolean(properties.get(ALWAYS_ALLOW_NULL));
+         }
+-        if (properties.containsKey(ALWAYS_ALLOW_NULL)) {
++        if (properties.containsKey(JSR310_CONVERSION_ENABLED)) {
+             jsr310ConversionEnabled = Boolean.parseBoolean(properties.get(JSR310_CONVERSION_ENABLED));
+         }
+         return this;
+diff --git a/pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderPropertiesTest.java b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderPropertiesTest.java
+new file mode 100644
+index 0000000..30a4f9a
+--- /dev/null
++++ b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/schema/SchemaDefinitionBuilderPropertiesTest.java
+@@ -0,0 +1,43 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.impl.schema;
++
++import static org.testng.Assert.assertTrue;
++import java.util.HashMap;
++import java.util.Map;
++import org.apache.pulsar.client.api.schema.SchemaDefinition;
++import org.testng.annotations.Test;
++
++public class SchemaDefinitionBuilderPropertiesTest {
++
++    public static class Foo {
++        public String field;
++    }
++
++    @Test
++    public void testJsr310ConversionEnabledFromProperties() {
++        Map<String, String> properties = new HashMap<>();
++        properties.put(SchemaDefinitionBuilderImpl.JSR310_CONVERSION_ENABLED, "true");
++        SchemaDefinition<Foo> definition = SchemaDefinition.<Foo>builder()
++                .withPojo(Foo.class)
++                .withProperties(properties)
++                .build();
++        assertTrue(definition.isJsr310ConversionEnabled());
++    }
++}

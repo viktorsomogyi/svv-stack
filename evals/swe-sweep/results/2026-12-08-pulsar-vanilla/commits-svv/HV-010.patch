@@ -1,0 +1,98 @@
+# HV-10: return the updated value when MetadataCache retries after a bad version
+diff --git a/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java b/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java
+index 67fa7af..57e1408 100644
+--- a/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java
++++ b/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java
+@@ -296,7 +296,7 @@ public class MetadataCacheImpl<T> implements MetadataCache<T>, Consumer<Notifica
+                 // if resource is updated by other than metadata-cache then metadata-cache will get bad-version
+                 // exception. so, try to invalidate the cache and try one more time.
+                 objCache.synchronous().invalidate(key);
+-                op.get().thenAccept((c) -> result.complete(null)).exceptionally((ex1) -> {
++                op.get().thenAccept((c) -> result.complete(c)).exceptionally((ex1) -> {
+                     result.completeExceptionally(ex1.getCause());
+                     return null;
+                 });
+diff --git a/pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryTest.java b/pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryTest.java
+new file mode 100644
+index 0000000..4d4f64d
+--- /dev/null
++++ b/pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryTest.java
+@@ -0,0 +1,78 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.metadata;
++
++import static org.testng.Assert.assertEquals;
++import java.nio.charset.StandardCharsets;
++import java.util.Optional;
++import java.util.concurrent.atomic.AtomicInteger;
++import org.apache.pulsar.metadata.api.MetadataCache;
++import org.apache.pulsar.metadata.api.MetadataStore;
++import org.apache.pulsar.metadata.api.MetadataStoreConfig;
++import org.apache.pulsar.metadata.api.MetadataStoreFactory;
++import org.testng.annotations.Test;
++
++public class MetadataCacheRetryTest {
++
++    @Test
++    public void readModifyUpdateReturnsValueAfterBadVersionRetry() throws Exception {
++        try (MetadataStore store = MetadataStoreFactory.create("memory:local",
++                MetadataStoreConfig.builder().build())) {
++            MetadataCache<Long> cache = store.getMetadataCache(Long.class);
++            String path = "/rmu-retry";
++            cache.create(path, 1L).join();
++            cache.get(path).join();
++
++            AtomicInteger calls = new AtomicInteger();
++            Long result = cache.readModifyUpdate(path, v -> {
++                if (calls.getAndIncrement() == 0) {
++                    store.put(path, "100".getBytes(StandardCharsets.UTF_8), Optional.empty()).join();
++                }
++                return v + 1;
++            }).join();
++
++            assertEquals(calls.get(), 2);
++            assertEquals(result, Long.valueOf(101L));
++            assertEquals(cache.get(path).join(), Optional.of(101L));
++        }
++    }
++
++    @Test
++    public void readModifyUpdateOrCreateReturnsValueAfterBadVersionRetry() throws Exception {
++        try (MetadataStore store = MetadataStoreFactory.create("memory:local",
++                MetadataStoreConfig.builder().build())) {
++            MetadataCache<Long> cache = store.getMetadataCache(Long.class);
++            String path = "/rmuoc-retry";
++            cache.create(path, 1L).join();
++            cache.get(path).join();
++
++            AtomicInteger calls = new AtomicInteger();
++            Long result = cache.readModifyUpdateOrCreate(path, v -> {
++                if (calls.getAndIncrement() == 0) {
++                    store.put(path, "500".getBytes(StandardCharsets.UTF_8), Optional.empty()).join();
++                }
++                return v.orElse(0L) + 1;
++            }).join();
++
++            assertEquals(calls.get(), 2);
++            assertEquals(result, Long.valueOf(501L));
++            assertEquals(cache.get(path).join(), Optional.of(501L));
++        }
++    }
++}

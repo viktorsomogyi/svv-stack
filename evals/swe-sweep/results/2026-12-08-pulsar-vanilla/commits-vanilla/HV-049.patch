@@ -1,0 +1,13 @@
+# HV-49: BookKeeperPackagesStorage.initializeDlogNamespace: rethrow non-NODEEXISTS ZK errors
+diff --git a/pulsar-package-management/bookkeeper-storage/src/main/java/org/apache/pulsar/packages/management/storage/bookkeeper/BookKeeperPackagesStorage.java b/pulsar-package-management/bookkeeper-storage/src/main/java/org/apache/pulsar/packages/management/storage/bookkeeper/BookKeeperPackagesStorage.java
+index 1571fd5..bc60159 100644
+--- a/pulsar-package-management/bookkeeper-storage/src/main/java/org/apache/pulsar/packages/management/storage/bookkeeper/BookKeeperPackagesStorage.java
++++ b/pulsar-package-management/bookkeeper-storage/src/main/java/org/apache/pulsar/packages/management/storage/bookkeeper/BookKeeperPackagesStorage.java
+@@ -112,6 +112,7 @@ public class BookKeeperPackagesStorage implements PackagesStorage {
+             if (e.getKeeperExceptionCode() == KeeperException.Code.NODEEXISTS) {
+                 return dlogURI;
+             }
++            throw e;
+         }
+         return dlogURI;
+     }

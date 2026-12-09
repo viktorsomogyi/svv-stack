@@ -1,0 +1,5 @@
+# HV-36: return the permits of messages cleared on transaction abort
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit befb1a7 (review only `git diff befb1a7...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-36): TransactionImpl.abort() used putIfAbsent on a map already holding 0 per cumulative-ack consumer, so the cleared message count was discarded and increaseAvailablePermits(0) leaked permits. Fix: replaceAll with the cleared count. New test class TransactionImplAbortPermitsTest (repository rules require a new test class rather than editing existing tests). Known, out of scope (don't re-report): clearIncomingMessagesAndGetMessageNumber double-releases messages (pre-existing, separate). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

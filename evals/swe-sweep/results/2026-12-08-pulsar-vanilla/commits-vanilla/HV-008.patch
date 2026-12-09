@@ -1,0 +1,84 @@
+# HV-8: websocket ProxyStats: count delivered messages from delivered counter
+diff --git a/pulsar-websocket/src/main/java/org/apache/pulsar/websocket/stats/ProxyStats.java b/pulsar-websocket/src/main/java/org/apache/pulsar/websocket/stats/ProxyStats.java
+index 7fd75c9..cc80b6c 100644
+--- a/pulsar-websocket/src/main/java/org/apache/pulsar/websocket/stats/ProxyStats.java
++++ b/pulsar-websocket/src/main/java/org/apache/pulsar/websocket/stats/ProxyStats.java
+@@ -91,7 +91,7 @@ public class ProxyStats {
+             final String namespaceName = TopicName.get(topic).getNamespace();
+             ProxyNamespaceStats nsStat = topicStats.computeIfAbsent(namespaceName, ns -> new ProxyNamespaceStats());
+             handlers.forEach(handler -> {
+-                nsStat.numberOfMsgDelivered += handler.getAndResetNumMsgsAcked();
++                nsStat.numberOfMsgDelivered += handler.getAndResetNumMsgsDelivered();
+                 nsStat.numberOfBytesDelivered += handler.getAndResetNumBytesDelivered();
+                 nsStat.numberOfMsgsAcked += handler.getAndResetNumMsgsAcked();
+             });
+diff --git a/pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsConsumerTest.java b/pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsConsumerTest.java
+new file mode 100644
+index 0000000..b33de30
+--- /dev/null
++++ b/pulsar-websocket/src/test/java/org/apache/pulsar/websocket/stats/ProxyStatsConsumerTest.java
+@@ -0,0 +1,64 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.websocket.stats;
++
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import java.util.concurrent.ScheduledExecutorService;
++import org.apache.pulsar.common.stats.Metrics;
++import org.apache.pulsar.common.util.collections.ConcurrentOpenHashMap;
++import org.apache.pulsar.common.util.collections.ConcurrentOpenHashSet;
++import org.apache.pulsar.websocket.ConsumerHandler;
++import org.apache.pulsar.websocket.ProducerHandler;
++import org.apache.pulsar.websocket.WebSocketService;
++import org.testng.annotations.Test;
++
++public class ProxyStatsConsumerTest {
++
++    @Test
++    public void testConsumerDeliveredAndAckedStats() {
++        WebSocketService service = mock(WebSocketService.class);
++        when(service.getExecutor()).thenReturn(mock(ScheduledExecutorService.class));
++        ConcurrentOpenHashMap<String, ConcurrentOpenHashSet<ProducerHandler>> producers =
++                ConcurrentOpenHashMap.<String, ConcurrentOpenHashSet<ProducerHandler>>newBuilder().build();
++        ConcurrentOpenHashMap<String, ConcurrentOpenHashSet<ConsumerHandler>> consumers =
++                ConcurrentOpenHashMap.<String, ConcurrentOpenHashSet<ConsumerHandler>>newBuilder().build();
++        ConsumerHandler handler = mock(ConsumerHandler.class);
++        when(handler.getAndResetNumMsgsDelivered()).thenReturn(5L, 0L);
++        when(handler.getAndResetNumBytesDelivered()).thenReturn(50L, 0L);
++        when(handler.getAndResetNumMsgsAcked()).thenReturn(3L, 0L);
++        ConcurrentOpenHashSet<ConsumerHandler> handlers =
++                ConcurrentOpenHashSet.<ConsumerHandler>newBuilder().build();
++        handlers.add(handler);
++        consumers.put("persistent://tenant/ns/topic", handlers);
++        when(service.getProducers()).thenReturn(producers);
++        when(service.getConsumers()).thenReturn(consumers);
++
++        ProxyStats stats = new ProxyStats(service);
++        stats.generate();
++
++        Metrics nsMetrics = stats.getMetrics().stream()
++                .filter(m -> "tenant/ns".equals(m.getDimensions().get("namespace")))
++                .findFirst().get();
++        assertEquals(nsMetrics.getMetrics().get("ns_msg_deliver_rate"), 5L);
++        assertEquals(nsMetrics.getMetrics().get("ns_byte_deliver_rate"), 50L);
++        assertEquals(nsMetrics.getMetrics().get("ns_msg_ack_rate"), 3L);
++    }
++}

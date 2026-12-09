@@ -1,0 +1,48 @@
+# HV-62: C++ ConsumerImpl: ack or track the chunks of the evicted pending chunked message
+# Shared with other commits (combined final diff): pulsar-client-cpp/lib/ConsumerImpl.cc [HV-62,HV-69]
+diff --git a/pulsar-client-cpp/lib/ConsumerImpl.cc b/pulsar-client-cpp/lib/ConsumerImpl.cc
+index b5b5ceb..9f99295 100644
+--- a/pulsar-client-cpp/lib/ConsumerImpl.cc
++++ b/pulsar-client-cpp/lib/ConsumerImpl.cc
+@@ -334,16 +334,18 @@ Optional<SharedBuffer> ConsumerImpl::processMessageChunk(const SharedBuffer& pay
+         if (maxPendingChunkedMessage_ > 0 && chunkedMessageCache_.size() >= maxPendingChunkedMessage_) {
+             chunkedMessageCache_.removeOldestValues(
+                 chunkedMessageCache_.size() - maxPendingChunkedMessage_ + 1,
+-                [this, messageId](const std::string& uuid, const ChunkedMessageCtx& ctx) {
+-                    if (autoAckOldestChunkedMessageOnQueueFull_) {
+-                        doAcknowledgeIndividual(messageId, [uuid, messageId](Result result) {
+-                            if (result != ResultOk) {
+-                                LOG_WARN("Failed to acknowledge discarded chunk, uuid: "
+-                                         << uuid << ", messageId: " << messageId);
+-                            }
+-                        });
+-                    } else {
+-                        trackMessage(messageId);
++                [this](const std::string& uuid, const ChunkedMessageCtx& ctx) {
++                    for (const MessageId& msgId : ctx.getChunkedMessageIds()) {
++                        if (autoAckOldestChunkedMessageOnQueueFull_) {
++                            doAcknowledgeIndividual(msgId, [uuid, msgId](Result result) {
++                                if (result != ResultOk) {
++                                    LOG_WARN("Failed to acknowledge discarded chunk, uuid: "
++                                             << uuid << ", messageId: " << msgId);
++                                }
++                            });
++                        } else {
++                            trackMessage(msgId);
++                        }
+                     }
+                 });
+             it = chunkedMessageCache_.putIfAbsent(
+diff --git a/pulsar-client-cpp/lib/c/c_Consumer.cc b/pulsar-client-cpp/lib/c/c_Consumer.cc
+index 9917e8c..992ddd3 100644
+--- a/pulsar-client-cpp/lib/c/c_Consumer.cc
++++ b/pulsar-client-cpp/lib/c/c_Consumer.cc
+@@ -86,7 +86,7 @@ pulsar_result pulsar_consumer_acknowledge_cumulative(pulsar_consumer_t *consumer
+ 
+ pulsar_result pulsar_consumer_acknowledge_cumulative_id(pulsar_consumer_t *consumer,
+                                                         pulsar_message_id_t *messageId) {
+-    return (pulsar_result)consumer->consumer.acknowledge(messageId->messageId);
++    return (pulsar_result)consumer->consumer.acknowledgeCumulative(messageId->messageId);
+ }
+ 
+ void pulsar_consumer_acknowledge_cumulative_async(pulsar_consumer_t *consumer, pulsar_message_t *message,

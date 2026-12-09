@@ -1,0 +1,92 @@
+# HV-55: DLInputStream.read: return byte as unsigned value
+# Shared with other commits (combined final diff): pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java [HV-55,HV-56]
+diff --git a/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/dlog/DLInputStream.java b/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/dlog/DLInputStream.java
+index 27af304..c66cd26 100644
+--- a/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/dlog/DLInputStream.java
++++ b/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/dlog/DLInputStream.java
+@@ -97,7 +97,7 @@ public class DLInputStream extends InputStream {
+     if (read(b, 0, 1) != 1) {
+       return -1;
+     } else {
+-      return b[0];
++      return b[0] & 0xFF;
+     }
+   }
+ 
+diff --git a/pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/dlog/DLInputStreamUnsignedReadTest.java b/pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/dlog/DLInputStreamUnsignedReadTest.java
+new file mode 100644
+index 0000000..b4d544a
+--- /dev/null
++++ b/pulsar-functions/worker/src/test/java/org/apache/pulsar/functions/worker/dlog/DLInputStreamUnsignedReadTest.java
+@@ -0,0 +1,58 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.worker.dlog;
++
++import static org.mockito.Mockito.any;
++import static org.mockito.Mockito.anyBoolean;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import java.io.ByteArrayInputStream;
++import org.apache.distributedlog.DLSN;
++import org.apache.distributedlog.LogRecordWithDLSN;
++import org.apache.distributedlog.api.DistributedLogManager;
++import org.apache.distributedlog.api.LogReader;
++import org.apache.distributedlog.exceptions.EndOfStreamException;
++import org.testng.annotations.Test;
++
++/**
++ * {@link DLInputStream#read()} must return bytes as unsigned values in range 0-255.
++ */
++public class DLInputStreamUnsignedReadTest {
++
++    @Test
++    public void testReadReturnsUnsignedByte() throws Exception {
++        DistributedLogManager dlm = mock(DistributedLogManager.class);
++        LogReader reader = mock(LogReader.class);
++        when(dlm.getInputStream(any(DLSN.class))).thenReturn(reader);
++
++        byte[] data = new byte[]{(byte) 0xFF, (byte) 0x80, 0x01};
++        LogRecordWithDLSN record = mock(LogRecordWithDLSN.class);
++        when(record.getPayLoadInputStream()).thenReturn(new ByteArrayInputStream(data));
++        when(reader.readNext(anyBoolean()))
++                .thenReturn(record)
++                .thenThrow(new EndOfStreamException("eos"));
++
++        DLInputStream in = new DLInputStream(dlm);
++        assertEquals(in.read(), 0xFF);
++        assertEquals(in.read(), 0x80);
++        assertEquals(in.read(), 0x01);
++        assertEquals(in.read(), -1);
++    }
++}
+diff --git a/pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java b/pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java
+index 217ebb6..2ba648e 100644
+--- a/pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java
++++ b/pulsar-io/kinesis/src/main/java/org/apache/pulsar/io/kinesis/KinesisSink.java
+@@ -273,7 +273,7 @@ public class KinesisSink extends AbstractAwsConnector implements Sink<byte[]> {
+                 LOG.info("[{}] Retry to publish message for replicator of {}-{} after {} ms.", kinesisSink.streamName,
+                         resultContext.getPartitionId(), resultContext.getRecordSequence(), nextDelay);
+                 kinesisSink.scheduledExecutor.schedule(() -> kinesisSink.sendUserRecord(this),
+-                        nextDelay, TimeUnit.MICROSECONDS);
++                        nextDelay, TimeUnit.MILLISECONDS);
+             } else {
+                 recycle();
+             }

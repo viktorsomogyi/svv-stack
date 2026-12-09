@@ -1,0 +1,18 @@
+# HV-12: PerformanceConsumer: honor --num-messages limit
+diff --git a/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceConsumer.java b/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceConsumer.java
+index 029f4ee..e9ebc27 100644
+--- a/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceConsumer.java
++++ b/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceConsumer.java
+@@ -396,6 +396,12 @@ public class PerformanceConsumer {
+                         thread.interrupt();
+                     }
+                 }
++                if (arguments.numMessages > 0 && totalMessagesReceived.sum() >= arguments.numMessages) {
++                    log.info("------------- DONE (reached the maximum number: {} of consumption) --------------",
++                            arguments.numMessages);
++                    PerfClientUtils.exit(0);
++                    thread.interrupt();
++                }
+                 messagesReceived.increment();
+                 bytesReceived.add(msg.size());
+ 

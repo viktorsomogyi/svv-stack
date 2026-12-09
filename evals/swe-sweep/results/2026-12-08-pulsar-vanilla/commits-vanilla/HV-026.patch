@@ -1,0 +1,90 @@
+# HV-26: PrometheusMetricsGeneratorUtils: emit well-formed labels when sample already has cluster label
+diff --git a/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java b/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java
+index ead3c33..019bec6 100644
+--- a/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java
++++ b/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java
+@@ -65,8 +65,11 @@ public class PrometheusMetricsGeneratorUtils {
+             for (int i = 0; i < metricFamily.samples.size(); i++) {
+                 Collector.MetricFamilySamples.Sample sample = metricFamily.samples.get(i);
+                 stream.write(sample.name);
++                stream.write("{");
++                boolean hasLabel = false;
+                 if (!sample.labelNames.contains("cluster")) {
+-                    stream.write("{cluster=\"").write(cluster).write('"');
++                    stream.write("cluster=\"").write(cluster).write('"');
++                    hasLabel = true;
+                 }
+                 for (int j = 0; j < sample.labelNames.size(); j++) {
+                     String labelValue = sample.labelValues.get(j);
+@@ -74,7 +77,10 @@ public class PrometheusMetricsGeneratorUtils {
+                         labelValue = labelValue.replace("\"", "\\\"");
+                     }
+ 
+-                    stream.write(",");
++                    if (hasLabel) {
++                        stream.write(",");
++                    }
++                    hasLabel = true;
+                     stream.write(sample.labelNames.get(j));
+                     stream.write("=\"");
+                     stream.write(labelValue);
+diff --git a/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsClusterLabelTest.java b/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsClusterLabelTest.java
+new file mode 100644
+index 0000000..701441b
+--- /dev/null
++++ b/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsClusterLabelTest.java
+@@ -0,0 +1,54 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.stats.prometheus;
++
++import static org.testng.Assert.assertTrue;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import io.prometheus.client.CollectorRegistry;
++import io.prometheus.client.Gauge;
++import java.nio.charset.StandardCharsets;
++import org.apache.pulsar.common.util.SimpleTextOutputStream;
++import org.testng.annotations.Test;
++
++public class PrometheusMetricsGeneratorUtilsClusterLabelTest {
++
++    @Test
++    public void testSampleWithClusterLabel() {
++        Gauge gauge = Gauge.build("test_gauge_with_cluster_label", "help")
++                .labelNames("cluster", "other").register();
++        Gauge gauge2 = Gauge.build("test_gauge_without_cluster_label", "help")
++                .labelNames("other").register();
++        try {
++            gauge.labels("my-cluster", "v").set(1);
++            gauge2.labels("v").set(2);
++            ByteBuf buf = Unpooled.buffer();
++            SimpleTextOutputStream stream = new SimpleTextOutputStream(buf);
++            PrometheusMetricsGeneratorUtils.generateSystemMetrics(stream, "default-cluster");
++            String out = buf.toString(StandardCharsets.UTF_8);
++            buf.release();
++            assertTrue(out.contains("test_gauge_with_cluster_label{cluster=\"my-cluster\",other=\"v\"} 1.0"), out);
++            assertTrue(out.contains("test_gauge_without_cluster_label{cluster=\"default-cluster\",other=\"v\"} 2.0"),
++                    out);
++        } finally {
++            CollectorRegistry.defaultRegistry.unregister(gauge);
++            CollectorRegistry.defaultRegistry.unregister(gauge2);
++        }
++    }
++}

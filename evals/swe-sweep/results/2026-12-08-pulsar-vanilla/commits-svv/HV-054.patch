@@ -1,0 +1,305 @@
+# HV-54: use the default image when no image is configured for the runtime
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java [HV-54,HV-65,HV-75], pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java [HV-54,HV-61]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java
+index 304b311..6283e1c 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/SchemasResourceBase.java
+@@ -137,17 +137,12 @@ public class SchemasResourceBase extends AdminResource {
+ 
+         getSchemaCompatibilityStrategyAsync().thenAccept(schemaCompatibilityStrategy -> {
+             byte[] data;
+-            if (SchemaType.KEY_VALUE.name().equals(payload.getType())) {
+-                try {
+-                    data = DefaultImplementation.getDefaultImplementation()
+-                            .convertKeyValueDataStringToSchemaInfoSchema(payload.getSchema().getBytes(Charsets.UTF_8));
+-                } catch (IOException conversionError) {
+-                    log.error("[{}] Failed to post schema for topic {}", clientAppId(), topicName, conversionError);
+-                    response.resume(new RestException(conversionError));
+-                    return;
+-                }
+-            } else {
+-                data = payload.getSchema().getBytes(Charsets.UTF_8);
++            try {
++                data = getSchemaData(payload);
++            } catch (IOException conversionError) {
++                log.error("[{}] Failed to post schema for topic {}", clientAppId(), topicName, conversionError);
++                response.resume(new RestException(conversionError));
++                return;
+             }
+             pulsar().getSchemaRegistryService()
+                     .putSchemaIfAbsent(getSchemaId(),
+@@ -162,9 +157,9 @@ public class SchemasResourceBase extends AdminResource {
+                             response.resume(Response
+                                     .status(Response.Status.CONFLICT.getStatusCode(), error.getCause().getMessage())
+                                     .build());
+-                        } else if (error instanceof InvalidSchemaDataException) {
++                        } else if (error.getCause() instanceof InvalidSchemaDataException) {
+                             response.resume(Response.status(422, /* Unprocessable Entity */
+-                                    error.getMessage()).build());
++                                    error.getCause().getMessage()).build());
+                         } else {
+                             log.error("[{}] Failed to post schema for topic {}", clientAppId(), topicName, error);
+                             response.resume(new RestException(error));
+@@ -189,10 +184,18 @@ public class SchemasResourceBase extends AdminResource {
+         validateDestinationAndAdminOperation(authoritative);
+ 
+         String schemaId = getSchemaId();
++        byte[] data;
++        try {
++            data = getSchemaData(payload);
++        } catch (IOException conversionError) {
++            log.error("[{}] Failed to test compatibility for topic {}", clientAppId(), topicName, conversionError);
++            response.resume(new RestException(conversionError));
++            return;
++        }
+ 
+         getSchemaCompatibilityStrategyAsync().thenCompose(schemaCompatibilityStrategy -> pulsar()
+                         .getSchemaRegistryService().isCompatible(schemaId,
+-                                SchemaData.builder().data(payload.getSchema().getBytes(Charsets.UTF_8)).isDeleted(false)
++                                SchemaData.builder().data(data).isDeleted(false)
+                                         .timestamp(clock.millis()).type(SchemaType.valueOf(payload.getType()))
+                                         .user(defaultIfEmpty(clientAppId(), "")).props(payload.getProperties()).build(),
+                                 schemaCompatibilityStrategy)
+@@ -212,10 +215,18 @@ public class SchemasResourceBase extends AdminResource {
+         validateOwnershipAndOperation(authoritative, TopicOperation.GET_METADATA);
+ 
+         String schemaId = getSchemaId();
++        byte[] data;
++        try {
++            data = getSchemaData(payload);
++        } catch (IOException conversionError) {
++            log.error("[{}] Failed to get version by schema for topic {}", clientAppId(), topicName, conversionError);
++            response.resume(new RestException(conversionError));
++            return;
++        }
+ 
+         pulsar().getSchemaRegistryService()
+                 .findSchemaVersion(schemaId,
+-                        SchemaData.builder().data(payload.getSchema().getBytes(Charsets.UTF_8)).isDeleted(false)
++                        SchemaData.builder().data(data).isDeleted(false)
+                                 .timestamp(clock.millis()).type(SchemaType.valueOf(payload.getType()))
+                                 .user(defaultIfEmpty(clientAppId(), "")).props(payload.getProperties()).build())
+                 .thenAccept(version -> response.resume(Response.accepted()
+@@ -227,6 +238,14 @@ public class SchemasResourceBase extends AdminResource {
+                 });
+     }
+ 
++    private static byte[] getSchemaData(PostSchemaPayload payload) throws IOException {
++        if (SchemaType.KEY_VALUE.name().equals(payload.getType())) {
++            return DefaultImplementation.getDefaultImplementation()
++                    .convertKeyValueDataStringToSchemaInfoSchema(payload.getSchema().getBytes(Charsets.UTF_8));
++        }
++        return payload.getSchema().getBytes(Charsets.UTF_8);
++    }
++
+     @Override
+     protected String domain() {
+         return "persistent";
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java
+index 323a141..16365d5 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/transaction/pendingack/impl/PendingAckHandleImpl.java
+@@ -491,7 +491,7 @@ public class PendingAckHandleImpl extends PendingAckHandleState implements Pendi
+                         addCommitTxnRequest(txnID, properties, lowWaterMark, commitFuture);
+                         initPendingAckStore();
+                         return;
+-                    case Error:
++                    default:
+                         if (state == State.Error) {
+                             commitFuture.completeExceptionally(
+                                     new ServiceUnitNotReadyException("PendingAckHandle not replay error!"));
+diff --git a/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java b/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java
+index 59d688a..ce14ce4 100644
+--- a/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java
++++ b/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java
+@@ -974,7 +974,7 @@ public class KubernetesRuntime implements Runtime {
+         final V1StatefulSet overridden = manifestCustomizer.map((customizer) -> customizer.customizeStatefulSet(instanceConfig.getFunctionDetails(), statefulSet)).orElse(statefulSet);
+         overridden.getMetadata().name(jobName);
+ 
+-        return statefulSet;
++        return overridden;
+     }
+ 
+     private Map<String, String> getPrometheusAnnotations() {
+@@ -1062,24 +1062,21 @@ public class KubernetesRuntime implements Runtime {
+         if (functionDockerImages != null) {
+             switch (runtime) {
+                 case JAVA:
+-                    if (functionDockerImages.get("JAVA") != null) {
+-                        imageName = functionDockerImages.get("JAVA");
+-                        break;
+-                    }
++                    imageName = functionDockerImages.get("JAVA");
++                    break;
+                 case PYTHON:
+-                    if (functionDockerImages.get("PYTHON") != null) {
+-                        imageName = functionDockerImages.get("PYTHON");
+-                        break;
+-                    }
++                    imageName = functionDockerImages.get("PYTHON");
++                    break;
+                 case GO:
+-                    if (functionDockerImages.get("GO") != null) {
+-                        imageName = functionDockerImages.get("GO");
+-                        break;
+-                    }
++                    imageName = functionDockerImages.get("GO");
++                    break;
+                 default:
+                     imageName = pulsarDockerImageName;
+                     break;
+             }
++            if (imageName == null) {
++                imageName = pulsarDockerImageName;
++            }
+             container.setImage(imageName);
+         } else {
+             container.setImage(pulsarDockerImageName);
+diff --git a/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeDockerImageTest.java b/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeDockerImageTest.java
+new file mode 100644
+index 0000000..0399826
+--- /dev/null
++++ b/pulsar-functions/runtime/src/test/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntimeDockerImageTest.java
+@@ -0,0 +1,142 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++
++package org.apache.pulsar.functions.runtime.kubernetes;
++
++import static org.mockito.Mockito.doNothing;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.spy;
++import static org.testng.Assert.assertEquals;
++import io.kubernetes.client.openapi.models.V1Container;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.Map;
++import java.util.Optional;
++import org.apache.pulsar.common.util.ObjectMapperFactory;
++import org.apache.pulsar.functions.instance.InstanceConfig;
++import org.apache.pulsar.functions.proto.Function;
++import org.apache.pulsar.functions.proto.Function.FunctionDetails;
++import org.apache.pulsar.functions.runtime.RuntimeUtils;
++import org.apache.pulsar.functions.secretsproviderconfigurator.DefaultSecretsProviderConfigurator;
++import org.apache.pulsar.functions.worker.ConnectorsManager;
++import org.apache.pulsar.functions.worker.WorkerConfig;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeClass;
++import org.testng.annotations.Test;
++
++public class KubernetesRuntimeDockerImageTest {
++
++    private static final String DEFAULT_IMAGE = "default-img";
++    private static final Function.Resources RESOURCES = Function.Resources.newBuilder()
++            .setRam(1000L).setCpu(1).setDisk(10000L).build();
++
++    private KubernetesRuntimeFactory factory;
++
++    @BeforeClass
++    public void setup() {
++        System.setProperty(RuntimeUtils.FUNCTIONS_INSTANCE_CLASSPATH, "/pulsar/lib/*");
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void tearDown() {
++        if (factory != null) {
++            factory.close();
++            factory = null;
++        }
++    }
++
++    private String imageFor(FunctionDetails.Runtime runtime, Map<String, String> functionDockerImages)
++            throws Exception {
++        factory = spy(new KubernetesRuntimeFactory());
++        doNothing().when(factory).setupClient();
++
++        KubernetesRuntimeFactoryConfig factoryConfig = new KubernetesRuntimeFactoryConfig();
++        factoryConfig.setPulsarDockerImageName(DEFAULT_IMAGE);
++        factoryConfig.setFunctionDockerImages(functionDockerImages);
++        factoryConfig.setPulsarRootDir("/pulsar");
++        factoryConfig.setSubmittingInsidePod(false);
++        factoryConfig.setPercentMemoryPadding(10);
++        factoryConfig.setCpuOverCommitRatio(1.0);
++        factoryConfig.setMemoryOverCommitRatio(1.0);
++        factoryConfig.setPulsarServiceUrl("pulsar://localhost:6670");
++        factoryConfig.setPulsarAdminUrl("http://localhost:8080");
++        factoryConfig.setGrpcPort(4332);
++        factoryConfig.setMetricsPort(4331);
++        factoryConfig.setNarExtractionDirectory("/tmp/foo");
++
++        WorkerConfig workerConfig = new WorkerConfig();
++        workerConfig.setFunctionRuntimeFactoryClassName(KubernetesRuntimeFactory.class.getName());
++        workerConfig.setFunctionRuntimeFactoryConfigs(
++                ObjectMapperFactory.getThreadLocal().convertValue(factoryConfig, Map.class));
++        workerConfig.setStateStorageServiceUrl("bk://localhost:4181");
++        workerConfig.setAuthenticationEnabled(false);
++        factory.initialize(workerConfig, null, new DefaultSecretsProviderConfigurator(),
++                mock(ConnectorsManager.class), Optional.empty(), Optional.empty());
++
++        FunctionDetails details = FunctionDetails.newBuilder()
++                .setRuntime(runtime)
++                .setTenant("tenant")
++                .setNamespace("namespace")
++                .setName("container")
++                .setClassName("org.example.MyFunction")
++                .setResources(RESOURCES)
++                .build();
++        InstanceConfig instanceConfig = new InstanceConfig();
++        instanceConfig.setFunctionDetails(details);
++        instanceConfig.setFunctionId(java.util.UUID.randomUUID().toString());
++        instanceConfig.setFunctionVersion("1.0");
++        instanceConfig.setInstanceId(0);
++        instanceConfig.setMaxBufferedTuples(1024);
++        instanceConfig.setClusterName("standalone");
++
++        String userCodeFile = runtime == FunctionDetails.Runtime.PYTHON ? "main.py" : "UserJar.jar";
++        KubernetesRuntime kubernetesRuntime =
++                factory.createContainer(instanceConfig, userCodeFile, userCodeFile, 30L);
++        V1Container container = kubernetesRuntime.getFunctionContainer(Collections.emptyList(), RESOURCES);
++        return container.getImage();
++    }
++
++    private static Map<String, String> images(String key, String value) {
++        Map<String, String> images = new HashMap<>();
++        images.put(key, value);
++        return images;
++    }
++
++    @Test
++    public void testJavaFallsBackToDefaultWhenJavaImageMissing() throws Exception {
++        assertEquals(imageFor(FunctionDetails.Runtime.JAVA, images("PYTHON", "py-img")), DEFAULT_IMAGE);
++    }
++
++    @Test
++    public void testPythonFallsBackToDefaultWhenPythonImageMissing() throws Exception {
++        assertEquals(imageFor(FunctionDetails.Runtime.PYTHON, images("GO", "go-img")), DEFAULT_IMAGE);
++    }
++
++    @Test
++    public void testRuntimeSpecificImageUsedWhenPresent() throws Exception {
++        assertEquals(imageFor(FunctionDetails.Runtime.JAVA, images("JAVA", "java-img")), "java-img");
++        assertEquals(imageFor(FunctionDetails.Runtime.PYTHON, images("PYTHON", "py-img")), "py-img");
++        assertEquals(imageFor(FunctionDetails.Runtime.GO, images("GO", "go-img")), "go-img");
++    }
++
++    @Test
++    public void testDefaultUsedWhenNoFunctionImagesConfigured() throws Exception {
++        assertEquals(imageFor(FunctionDetails.Runtime.JAVA, null), DEFAULT_IMAGE);
++    }
++}

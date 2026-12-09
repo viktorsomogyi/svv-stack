@@ -31,38 +31,43 @@ fi
 task_dir="$sweep_dir/tasks/swe-sweep__$task"
 [ -f "$task_dir/task.toml" ] || { echo "unknown task: $task" >&2; exit 1; }
 
-# On an arm64 Docker VM, such as Colima on Apple silicon, grade from a copy of the task
-# with two changes:
-# - The verifier image pins an x86_64 build of the grader's Python, which can't run in
-#   arm64 images. The copy pins the aarch64 build of the same release.
-# - env/<task>.toml adapts grading to this VM, such as a test the visible suite skips
-#   because it can't pass offline. adapt_task.py applies it; its docstring has the keys.
+# Every run uses its own copy of the task, under tasks/<timestamp>/, so a run that
+# starts later can't rebuild the copy an earlier run still grades from. The copy:
+# - Exports every commit as its own patch file when the agent phase ends, into
+#   artifacts/logs/artifacts/commits/. Harbor removes the sandbox and its history
+#   right after, and the task's own collect step keeps only the combined model.patch.
+# - On an arm64 Docker VM, such as Colima on Apple silicon, pins the aarch64 build of
+#   the grader's Python: the verifier image pins an x86_64 build, which can't run in
+#   arm64 images.
+# - On arm64, applies env/<task>.toml, which adapts grading to this VM, such as a test
+#   the visible suite skips because it can't pass offline. See adapt_task.py.
 pbs_x86="cpython-3.12.14%2B20260924-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
 pbs_x86_sha=269b2c99e4db15b242bf01832f4fea1e8f1a664f273cff519393f296e9820b41
 pbs_arm="cpython-3.12.14%2B20260924-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
 pbs_arm_sha=c8499b61252c433280f134df954464d19811527b31cb920c35fc6967c1222e35
+patched="$here/tasks/$(date +%Y%m%d-%H%M%S)-$$/swe-sweep__$task"
+mkdir -p "$(dirname "$patched")"
+cp -R "$task_dir" "$patched"
+env_file=""
 case "$vm_arch" in
   aarch64|arm64)
-    verifier="$task_dir/tests/Dockerfile"
-    env_file="$here/env/$task.toml"
-    patched="$here/tasks/swe-sweep__$task"
-    rm -rf "$patched"
-    mkdir -p "$here/tasks"
-    cp -R "$task_dir" "$patched"
+    verifier="$patched/tests/Dockerfile"
     if grep -q "$pbs_x86" "$verifier"; then
       grep -q "$pbs_x86_sha" "$verifier" || { echo "unexpected Python checksum in $verifier" >&2; exit 1; }
-      sed -i.orig -e "s/$pbs_x86/$pbs_arm/" -e "s/$pbs_x86_sha/$pbs_arm_sha/" "$patched/tests/Dockerfile"
-      rm "$patched/tests/Dockerfile.orig"
+      sed -i.orig -e "s/$pbs_x86/$pbs_arm/" -e "s/$pbs_x86_sha/$pbs_arm_sha/" "$verifier"
+      rm "$verifier.orig"
       echo "arm64: grading with the aarch64 Python build" >&2
     fi
-    if [ -f "$env_file" ]; then
-      printf 'arm64: ' >&2
-      "$sweep_dir/.venv/bin/python" -I "$here/adapt_task.py" "$patched" "$env_file" >&2
-    fi
-    task_dir=$patched
-    echo "arm64: task copy at $task_dir" >&2
+    [ -f "$here/env/$task.toml" ] && env_file="$here/env/$task.toml"
     ;;
 esac
+"$sweep_dir/.venv/bin/python" -I "$here/adapt_task.py" "$patched" "$env_file" >&2
+task_dir=$patched
+echo "task copy at $task_dir" >&2
+
+# The main session must wait for its subagents in its turn, not end the turn and
+# schedule a wake-up: headless Claude Code cancels background work left idle.
+no_schedule_tools="ScheduleWakeup,CronCreate"
 
 args=(
   --path "$task_dir"
@@ -90,7 +95,7 @@ resolve_auth() {
   fi
   case "$auth" in
     api)
-      model=${MODEL:-anthropic/claude-opus-5-5}
+      model=${MODEL:-anthropic/$default_model}
       args+=(--model "$model" --allow-agent-host api.anthropic.com)
       echo "auth: Anthropic API, model $model" >&2
       ;;
@@ -99,7 +104,7 @@ resolve_auth() {
       host=${gateway_url#*://}
       host=${host%%/*}
       host=${host%%:*}
-      model=${MODEL:-claude-opus-5-5[1m]}
+      model=${MODEL:-$default_model[1m]}
       args+=(
         --model "$model"
         --ae "ANTHROPIC_BASE_URL=$gateway_url"
@@ -115,9 +120,54 @@ resolve_auth() {
   esac
 }
 
+# Print-mode Claude Code stops waiting for background work, background commands, and
+# stalled subagents after 10 minutes by default, which killed a trial's fix in
+# progress. Raise every limit to 1.5 hours, or to CLAUDE_LIMIT_MS. That stays under
+# the documented 2-hour maximum for a background command and covers a long Maven run.
+add_claude_limits() {
+  local limit=${CLAUDE_LIMIT_MS:-5400000}
+  # Each limit can also be set on its own, for the probe.
+  local wait=${CLAUDE_BG_WAIT_MS:-$limit} stall=${CLAUDE_STALL_MS:-$limit}
+  local bash_default=${CLAUDE_BASH_DEFAULT_MS:-$limit} bash_max=${CLAUDE_BASH_MAX_MS:-$limit}
+  echo "claude limits (ms): background wait $wait, subagent stall $stall, command default $bash_default, command max $bash_max" >&2
+  local env
+  env=$(printf '{"CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "%s", "CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS": "%s", "BASH_DEFAULT_TIMEOUT_MS": "%s", "BASH_MAX_TIMEOUT_MS": "%s"}' "$wait" "$stall" "$bash_default" "$bash_max")
+  args+=(--agent-kwarg "claude_env=$env")
+}
+
+default_model=claude-opus-5-5
+
 case "$mode" in
   oracle)
     args+=(--agent oracle)
+    ;;
+  probe)
+    # A short run that checks the limits above instead of working on the task.
+    default_model=claude-sonnet-5-5
+    resolve_auth
+    work=$(mktemp -d "${TMPDIR:-/tmp}/svv-stack-probe.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    # PROBE=wait: a busy background subagent while the main session idles, which
+    # tests the background wait limit. PROBE=commands: foreground, background, and
+    # subagent commands, which test the command limits.
+    case "${PROBE:-wait}" in
+      wait) probe_template="$here/probe-wait.md.j2" ;;
+      commands) probe_template="$here/probe.md.j2" ;;
+      *) echo "PROBE must be wait or commands" >&2; exit 2 ;;
+    esac
+    sed "s/__BG_SECONDS__/${PROBE_BG_SECONDS:-150}/" "$probe_template" > "$work/probe.md.j2"
+    args+=(
+      --agent svv_agent:ClaudeCodeEval
+      --agent-kwarg "prompt_template_path=$work/probe.md.j2"
+      --agent-kwarg disable_web_search=true
+      --agent-kwarg "disallowed_tools=$no_schedule_tools"
+      --disable-verification
+    )
+    case " $* " in
+      *" --agent-timeout-multiplier"*) ;;
+      *) args+=(--agent-timeout-multiplier 0.0139) ;;
+    esac
+    add_claude_limits
     ;;
   grade)
     [ $# -gt 0 ] && [ -f "$1" ] || { echo "usage: $0 grade <model.patch> [extra harbor run args...]" >&2; exit 2; }
@@ -130,7 +180,17 @@ case "$mode" in
     args+=(
       --agent svv_agent:ClaudeCodeEval
       --agent-kwarg disable_web_search=true
+      --agent-kwarg "disallowed_tools=$no_schedule_tools"
     )
+    # VANILLA_PROMPT=eval (the default): the svv prompt's steps and rules without
+    # the skills, for an A/B comparison. VANILLA_PROMPT=task: SWE-sweep's instruction only.
+    case "${VANILLA_PROMPT:-eval}" in
+      eval) args+=(--agent-kwarg "prompt_template_path=$here/prompt-vanilla.md.j2") ;;
+      task) ;;
+      *) echo "VANILLA_PROMPT must be eval or task" >&2; exit 2 ;;
+    esac
+    echo "vanilla prompt: ${VANILLA_PROMPT:-eval}" >&2
+    add_claude_limits
     ;;
   svv)
     resolve_auth
@@ -157,6 +217,7 @@ case "$mode" in
       --agent-kwarg "plugin_src=$stage"
       --agent-kwarg "prompt_template_path=$work/prompt.md.j2"
       --agent-kwarg disable_web_search=true
+      --agent-kwarg "disallowed_tools=$no_schedule_tools"
     )
     if [ -f "$models_toml" ]; then
       args+=(--agent-kwarg "models_toml=$models_toml")
@@ -164,9 +225,10 @@ case "$mode" in
     if [ "$overrides" != "{}" ]; then
       args+=(--agent-kwarg "role_overrides=$overrides")
     fi
+    add_claude_limits
     ;;
   *)
-    echo "usage: $0 [oracle|svv|vanilla|grade <model.patch>] [extra harbor run args...]" >&2
+    echo "usage: $0 [oracle|probe|svv|vanilla|grade <model.patch>] [extra harbor run args...]" >&2
     exit 2
     ;;
 esac

@@ -1,0 +1,5 @@
+# HV-55: apply retry and dead letter settings on sink update
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit df71bcd (review only `git diff df71bcd...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-55): SinkConfigUtils.validateUpdate didn't merge maxMessageRetries, deadLetterTopic, negativeAckRedeliveryDelayMs from the new config, so sink updates of those were ignored. Fix: merge them when set (like FunctionConfigUtils.validateUpdate). Scope: validateUpdate. New test class SinkConfigUtilsValidateUpdateRetryTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

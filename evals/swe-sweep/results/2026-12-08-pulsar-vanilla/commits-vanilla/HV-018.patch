@@ -1,0 +1,60 @@
+# HV-18: ReaderBuilderImpl.keyHashRange: reject range end equal to hash range size
+# Shared with other commits (combined final diff): pulsar-client/src/test/java/org/apache/pulsar/client/impl/ReaderBuilderImplKeyHashRangeTest.java [HV-16,HV-18]
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ReaderBuilderImpl.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ReaderBuilderImpl.java
+index b23dd7d..7bd9652 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ReaderBuilderImpl.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ReaderBuilderImpl.java
+@@ -209,7 +209,7 @@ public class ReaderBuilderImpl<T> implements ReaderBuilder<T> {
+                 "Cannot specify a null ofr an empty key hash ranges for a reader");
+         for (int i = 0; i < ranges.length; i++) {
+             Range range1 = ranges[i];
+-            if (range1.getStart() < 0 || range1.getEnd() > DEFAULT_HASH_RANGE_SIZE) {
++            if (range1.getStart() < 0 || range1.getEnd() >= DEFAULT_HASH_RANGE_SIZE) {
+                 throw new IllegalArgumentException("Ranges must be [0, 65535] but provided range is " + range1);
+             }
+             for (int j = 0; j < ranges.length; j++) {
+diff --git a/pulsar-client/src/test/java/org/apache/pulsar/client/impl/ReaderBuilderImplKeyHashRangeTest.java b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/ReaderBuilderImplKeyHashRangeTest.java
+new file mode 100644
+index 0000000..1f0979a
+--- /dev/null
++++ b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/ReaderBuilderImplKeyHashRangeTest.java
+@@ -0,0 +1,39 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.impl;
++
++import static org.mockito.Mockito.mock;
++import org.apache.pulsar.client.api.Range;
++import org.apache.pulsar.client.api.Schema;
++import org.testng.annotations.Test;
++
++public class ReaderBuilderImplKeyHashRangeTest {
++
++    @Test(expectedExceptions = IllegalArgumentException.class)
++    public void testKeyHashRangeEndOutOfBound() {
++        ReaderBuilderImpl<byte[]> builder = new ReaderBuilderImpl<>(mock(PulsarClientImpl.class), Schema.BYTES);
++        builder.keyHashRange(Range.of(0, 65536));
++    }
++
++    @Test
++    public void testKeyHashRangeMaxEnd() {
++        ReaderBuilderImpl<byte[]> builder = new ReaderBuilderImpl<>(mock(PulsarClientImpl.class), Schema.BYTES);
++        builder.keyHashRange(Range.of(0, 65535));
++    }
++}

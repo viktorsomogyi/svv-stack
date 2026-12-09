@@ -1,0 +1,78 @@
+# HV-57: BrokersImpl.backlogQuotaCheck: use the broker's backlog-quota-check REST path
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/AdminApiBacklogQuotaCheckTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/AdminApiBacklogQuotaCheckTest.java
+new file mode 100644
+index 0000000..ca1a42e
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/AdminApiBacklogQuotaCheckTest.java
+@@ -0,0 +1,58 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin;
++
++import static org.mockito.Mockito.spy;
++import static org.mockito.Mockito.timeout;
++import static org.mockito.Mockito.verify;
++import org.apache.commons.lang3.reflect.FieldUtils;
++import org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest;
++import org.apache.pulsar.broker.service.BrokerService;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class AdminApiBacklogQuotaCheckTest extends MockedPulsarServiceBaseTest {
++
++    @BeforeMethod
++    @Override
++    public void setup() throws Exception {
++        resetConfig();
++        super.internalSetup();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    @Override
++    public void cleanup() throws Exception {
++        super.internalCleanup();
++    }
++
++    @Test
++    public void testBacklogQuotaCheck() throws Exception {
++        BrokerService brokerService = spy(pulsar.getBrokerService());
++        FieldUtils.writeField(pulsar, "brokerService", brokerService, true);
++
++        admin.brokers().backlogQuotaCheck();
++        verify(brokerService, timeout(5000).times(1)).monitorBacklogQuota();
++
++        admin.brokers().backlogQuotaCheckAsync().get();
++        verify(brokerService, timeout(5000).times(2)).monitorBacklogQuota();
++    }
++}
+diff --git a/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java b/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java
+index 26cb68e..04afab2 100644
+--- a/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java
++++ b/pulsar-client-admin/src/main/java/org/apache/pulsar/client/admin/internal/BrokersImpl.java
+@@ -242,7 +242,7 @@ public class BrokersImpl extends BaseResource implements Brokers {
+ 
+     @Override
+     public CompletableFuture<Void> backlogQuotaCheckAsync() {
+-        WebTarget path = adminBrokers.path("backlogQuotaCheck");
++        WebTarget path = adminBrokers.path("backlog-quota-check");
+         final CompletableFuture<Void> future = new CompletableFuture<>();
+         asyncGetRequest(path, new InvocationCallback<Void>() {
+             @Override

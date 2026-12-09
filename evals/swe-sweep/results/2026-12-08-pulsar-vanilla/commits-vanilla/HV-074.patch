@@ -1,0 +1,14 @@
+# HV-74: KubernetesRuntime.createStatefulSet: return the customized stateful set
+diff --git a/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java b/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java
+index 59d688a..1245155 100644
+--- a/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java
++++ b/pulsar-functions/runtime/src/main/java/org/apache/pulsar/functions/runtime/kubernetes/KubernetesRuntime.java
+@@ -974,7 +974,7 @@ public class KubernetesRuntime implements Runtime {
+         final V1StatefulSet overridden = manifestCustomizer.map((customizer) -> customizer.customizeStatefulSet(instanceConfig.getFunctionDetails(), statefulSet)).orElse(statefulSet);
+         overridden.getMetadata().name(jobName);
+ 
+-        return statefulSet;
++        return overridden;
+     }
+ 
+     private Map<String, String> getPrometheusAnnotations() {

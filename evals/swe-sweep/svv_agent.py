@@ -37,6 +37,10 @@ class ClaudeCodeEvalOptions(ClaudeCodeOptions):
         default=None,
         description="Host file that holds the gateway key. Set ANTHROPIC_BASE_URL to the gateway too.",
     )
+    claude_env: dict[str, str | int] | None = Field(
+        default=None,
+        description="Extra environment variables for every claude command.",
+    )
 
 
 class ClaudeCodeEval(ClaudeCode):
@@ -79,6 +83,10 @@ class ClaudeCodeEval(ClaudeCode):
         return flags.strip()
 
     async def exec_as_agent(self, environment, command, env=None, cwd=None, timeout_sec=None):
+        if env is not None and self.options.claude_env:
+            # Such as the print-mode limits on background work, which default to 10
+            # minutes and killed a trial's fix in progress.
+            env = {**env, **{key: str(value) for key, value in self.options.claude_env.items()}}
         if env is not None and self._gateway:
             # With a base URL, Harbor points every alias and every subagent at the
             # session model, which would undo svv-stack's per-role routing.

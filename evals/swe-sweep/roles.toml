@@ -1,17 +1,17 @@
 # Role overrides for eval runs. run.sh applies them over ~/.config/svv-stack/models.toml
 # in the sandbox's copy; your own models file stays unchanged. Point SVV_ROLES at another
-# file, or set it to empty to skip the overrides.
+# file, such as roles-sonnet.toml, or set it to empty to skip the overrides.
 #
-# The choices trade some quality for cost. A 12-minute trial with Opus on every role but
-# explore spent about $44, mostly in Opus hunters.
+# Opus for the work that needs judgment, at lower effort where the review loop and the
+# tests catch mistakes. Roles not listed come from the models file or their defaults:
+# investigate falls back to Opus high through the gateway, which has no Fable model.
 
 [roles]
-# High-risk hunters. The default, Fable, isn't on the Aiven AI Gateway.
-investigate = "claude-sonnet-5-5 high"
+# Routine hunters.
+explore = "claude-sonnet-5-5 high"
 # Reproducing tests, fixes, and review-round fixes. Risky fixes run one step higher.
-implement = "claude-sonnet-5-5 medium"
-# Review rounds. An Opus verify subagent still validates every finding, so review
-# and verify run on different models.
-review = "claude-sonnet-5-5 high"
+implement = "claude-opus-5-5 low"
+# Review rounds. An Opus verify subagent still validates every finding.
+review = "claude-opus-5-5 medium"
 # comment-sicko's comment stripping. The tests rerun after it changes code.
 cleanup = "claude-haiku-5-5 high"

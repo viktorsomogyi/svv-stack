@@ -1,0 +1,92 @@
+# HV-36: return the permits of messages cleared on transaction abort
+# Shared with other commits (combined final diff): pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java [HV-19,HV-20,HV-36]
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java
+index aa7a180..edd94c2 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java
+@@ -171,6 +171,7 @@ public class TransactionImpl implements Transaction , TimerTask {
+             this.state = State.COMMITTING;
+             allOpComplete().whenComplete((v, e) -> {
+                 if (e != null) {
++                    this.state = State.ABORTING;
+                     abort().whenComplete((vx, ex) -> commitFuture.completeExceptionally(e));
+                 } else {
+                     tcClient.commitAsync(new TxnID(txnIdMostBits, txnIdLeastBits))
+@@ -203,9 +204,8 @@ public class TransactionImpl implements Transaction , TimerTask {
+                     log.error(e.getMessage());
+                 }
+                 if (cumulativeAckConsumers != null) {
+-                    cumulativeAckConsumers.forEach((consumer, integer) ->
+-                            cumulativeAckConsumers
+-                                    .putIfAbsent(consumer, consumer.clearIncomingMessagesAndGetMessageNumber()));
++                    cumulativeAckConsumers.replaceAll((consumer, ignored) ->
++                            consumer.clearIncomingMessagesAndGetMessageNumber());
+                 }
+                 tcClient.abortAsync(new TxnID(txnIdMostBits, txnIdLeastBits)).whenComplete((vx, ex) -> {
+                     if (cumulativeAckConsumers != null) {
+diff --git a/pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplAbortPermitsTest.java b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplAbortPermitsTest.java
+new file mode 100644
+index 0000000..129c313
+--- /dev/null
++++ b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplAbortPermitsTest.java
+@@ -0,0 +1,60 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.impl.transaction;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.anyLong;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.times;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import io.netty.util.Timeout;
++import io.netty.util.Timer;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.TimeUnit;
++import org.apache.pulsar.client.impl.ConsumerImpl;
++import org.apache.pulsar.client.impl.PulsarClientImpl;
++import org.testng.annotations.Test;
++
++public class TransactionImplAbortPermitsTest {
++
++    @Test
++    public void testAbortReturnsPermitsForClearedMessages() throws Exception {
++        PulsarClientImpl client = mock(PulsarClientImpl.class);
++        TransactionCoordinatorClientImpl tcClient = mock(TransactionCoordinatorClientImpl.class);
++        Timer timer = mock(Timer.class);
++        when(timer.newTimeout(any(), anyLong(), any())).thenReturn(mock(Timeout.class));
++        when(client.getTimer()).thenReturn(timer);
++        when(client.getTcClient()).thenReturn(tcClient);
++        when(tcClient.abortAsync(any())).thenReturn(CompletableFuture.completedFuture(null));
++
++        ConsumerImpl<?> consumer = mock(ConsumerImpl.class);
++        when(consumer.clearIncomingMessagesAndGetMessageNumber()).thenReturn(5);
++
++        TransactionImpl transaction = new TransactionImpl(client, 60000, 1L, 2L);
++        transaction.registerCumulativeAckConsumer(consumer);
++
++        transaction.abort().get(10, TimeUnit.SECONDS);
++
++        verify(consumer, times(1)).clearIncomingMessagesAndGetMessageNumber();
++        verify(consumer, times(1)).increaseAvailablePermits(anyInt());
++        verify(consumer).increaseAvailablePermits(5);
++    }
++}

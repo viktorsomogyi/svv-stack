@@ -9,12 +9,20 @@ skills, in this order:
    task requires. Keep that list for every later step.
 2. Run the `svv-stack:hunt-and-verify` skill in __HUNT_MODE__ mode over the whole
    repository. You're authorized to fix what it confirms.
-3. For each confirmed bug, highest severity first, run the `svv-stack:fix-bug`
-   skill with the verified finding as the bug and `HV-<n>` as the ID. Tell it
-   to decide on its own: no user is present in this run.
-4. When every confirmed bug is handled and time remains, run another
-   `svv-stack:hunt-and-verify` wave over the slices the report lists as
-   partial or unreviewed, then repeat step 3.
+3. Fix the bugs `hunt-and-verify` queues, when and as it says: between its
+   verification batches and in its step 4, one bug or variant family at a
+   time, highest severity first. For each one, run the
+   `svv-stack:fix-bug` skill in this session with the verified finding as the
+   bug and `HV-<n>` as the ID, and tell it to decide on its own: no user is
+   present in this run. Every bug or family goes through all of `fix-bug`'s
+   steps, including the review loop, before you start the next one. Don't fix
+   bugs any other way: don't hand several queued items to one implementer, and
+   don't commit a fix that `fix-bug` didn't produce. This run evaluates the skills, so follow
+   them even where a shortcut looks faster.
+4. When every confirmed bug is handled and time remains, run
+   `svv-stack:hunt-and-verify` again to continue the same run over the slices
+   the report lists as partial or unreviewed, then repeat step 3. If it reports
+   that the run stopped because its waves found nothing new, you're done.
 
 Rules for this run, which override the skills where they conflict:
 
@@ -26,5 +34,8 @@ Rules for this run, which override the skills where they conflict:
 - Before you commit a fix, run the tests of every module it touches. If a test
   that passed in step 1 now fails, drop the fix with `git reset --hard <base>`
   and move on.
+- Wait for every subagent and command you start within your turn. Never end
+  your turn to wait for one: this session runs headless, and work left running
+  after your turn ends gets cancelled.
 - Keep going bug by bug until the time runs out. Don't stop to summarize while
-  confirmed bugs remain unfixed.
+  bugs above the fix floor remain unfixed.

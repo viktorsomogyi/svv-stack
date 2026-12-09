@@ -1,0 +1,14 @@
+# HV-15: FunctionsImpl.updateFunction: download package using the package URL instead of function name
+diff --git a/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/FunctionsImpl.java b/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/FunctionsImpl.java
+index 506ca45..8b4df1c 100644
+--- a/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/FunctionsImpl.java
++++ b/pulsar-functions/worker/src/main/java/org/apache/pulsar/functions/worker/rest/api/FunctionsImpl.java
+@@ -322,7 +322,7 @@ public class FunctionsImpl extends ComponentImpl implements Functions<PulsarWork
+             try {
+                 if (isNotBlank(functionPkgUrl)) {
+                     if (Utils.hasPackageTypePrefix(functionPkgUrl)) {
+-                        componentPackageFile = downloadPackageFile(functionName);
++                        componentPackageFile = downloadPackageFile(functionPkgUrl);
+                     } else {
+                         try {
+                             componentPackageFile = FunctionCommon.extractFileFromPkgURL(functionPkgUrl);

@@ -1,0 +1,44 @@
+# HV-52: PersistentTopic.getInternalStats: wait for ledger info and metadata before completing
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java [HV-30,HV-52]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+index 629158c..1d57b6d 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/persistent/PersistentTopic.java
+@@ -1983,8 +1983,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+         List<CompletableFuture<String>> futures = Lists.newArrayList();
+         CompletableFuture<Set<String>> availableBookiesFuture =
+                 brokerService.pulsar().getPulsarResources().getBookieResources().listAvailableBookiesAsync();
+-        futures.add(availableBookiesFuture.handle((strings, throwable) -> null));
+-        availableBookiesFuture.whenComplete((bookies, e) -> {
++        CompletableFuture<Set<String>> ledgersInfoFuture = availableBookiesFuture.whenComplete((bookies, e) -> {
+             if (e != null) {
+                 log.error("[{}] Failed to fetch available bookies.", topic, e);
+                 statFuture.completeExceptionally(e);
+@@ -2104,7 +2103,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                                     schemaLedgerInfo.entries = metadata.getLastEntryId() + 1;
+                                     schemaLedgerInfo.size = metadata.getLength();
+                                     if (includeLedgerMetadata) {
+-                                        info.metadata = metadata.toSafeString();
++                                        schemaLedgerInfo.metadata = metadata.toSafeString();
+                                     }
+                                     stats.schemaLedgers.add(schemaLedgerInfo);
+                                     completableFuture.complete(null);
+@@ -2129,7 +2128,9 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+         } else {
+             schemaStoreLedgersFuture.complete(null);
+         }
+-        schemaStoreLedgersFuture.thenRun(() -> {
++        // wait until the ledgers info has been populated, so that all the ledger metadata futures are registered
++        schemaStoreLedgersFuture.thenCombine(ledgersInfoFuture.handle((bookies, e) -> null), (a, b) -> null)
++                .thenRun(() -> {
+             if (futures != null) {
+                 FutureUtil.waitForAll(futures).handle((res, ex) -> {
+                     statFuture.complete(stats);
+@@ -2988,6 +2989,7 @@ public class PersistentTopic extends AbstractTopic implements Topic, AddEntryCal
+                             throwable = throwable.getCause();
+                             if (throwable instanceof NotAllowedException) {
+                               publishContext.completed((NotAllowedException) throwable, -1, -1);
++                              decrementPendingWriteOpsAndCheck();
+                               return null;
+                             } else if (!(throwable instanceof ManagedLedgerException)) {
+                                 throwable = new ManagedLedgerException(throwable);

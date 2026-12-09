@@ -1,0 +1,98 @@
+# HV-9: emit valid Prometheus labels for system metrics with a cluster label
+diff --git a/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java b/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java
+index ead3c33..019bec6 100644
+--- a/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java
++++ b/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtils.java
+@@ -65,8 +65,11 @@ public class PrometheusMetricsGeneratorUtils {
+             for (int i = 0; i < metricFamily.samples.size(); i++) {
+                 Collector.MetricFamilySamples.Sample sample = metricFamily.samples.get(i);
+                 stream.write(sample.name);
++                stream.write("{");
++                boolean hasLabel = false;
+                 if (!sample.labelNames.contains("cluster")) {
+-                    stream.write("{cluster=\"").write(cluster).write('"');
++                    stream.write("cluster=\"").write(cluster).write('"');
++                    hasLabel = true;
+                 }
+                 for (int j = 0; j < sample.labelNames.size(); j++) {
+                     String labelValue = sample.labelValues.get(j);
+@@ -74,7 +77,10 @@ public class PrometheusMetricsGeneratorUtils {
+                         labelValue = labelValue.replace("\"", "\\\"");
+                     }
+ 
+-                    stream.write(",");
++                    if (hasLabel) {
++                        stream.write(",");
++                    }
++                    hasLabel = true;
+                     stream.write(sample.labelNames.get(j));
+                     stream.write("=\"");
+                     stream.write(labelValue);
+diff --git a/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsTest.java b/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsTest.java
+new file mode 100644
+index 0000000..18a9b2e
+--- /dev/null
++++ b/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/stats/prometheus/PrometheusMetricsGeneratorUtilsTest.java
+@@ -0,0 +1,62 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.stats.prometheus;
++
++import static org.testng.Assert.assertTrue;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.ByteBufAllocator;
++import io.prometheus.client.CollectorRegistry;
++import io.prometheus.client.Gauge;
++import java.nio.charset.StandardCharsets;
++import java.util.Arrays;
++import java.util.List;
++import java.util.UUID;
++import org.apache.pulsar.common.util.SimpleTextOutputStream;
++import org.testng.annotations.Test;
++
++public class PrometheusMetricsGeneratorUtilsTest {
++
++    @Test
++    public void testGenerateSystemMetricsWithExistingClusterLabel() {
++        String suffix = UUID.randomUUID().toString().replace("-", "");
++        String withCluster = "hv9_with_cluster_" + suffix;
++        String withoutCluster = "hv9_without_cluster_" + suffix;
++        String onlyCluster = "hv9_only_cluster_" + suffix;
++        Gauge g1 = Gauge.build(withCluster, "h").labelNames("cluster", "topic").register();
++        Gauge g2 = Gauge.build(withoutCluster, "h").labelNames("topic").register();
++        Gauge g3 = Gauge.build(onlyCluster, "h").labelNames("cluster").register();
++        ByteBuf buf = ByteBufAllocator.DEFAULT.heapBuffer();
++        try {
++            g1.labels("own", "t1").set(1);
++            g2.labels("t1").set(2);
++            g3.labels("own").set(3);
++            PrometheusMetricsGeneratorUtils.generateSystemMetrics(new SimpleTextOutputStream(buf), "test");
++            String out = buf.toString(StandardCharsets.UTF_8);
++            List<String> lines = Arrays.asList(out.split("\n"));
++            assertTrue(lines.contains(withCluster + "{cluster=\"own\",topic=\"t1\"} 1.0"), out);
++            assertTrue(lines.contains(withoutCluster + "{cluster=\"test\",topic=\"t1\"} 2.0"), out);
++            assertTrue(lines.contains(onlyCluster + "{cluster=\"own\"} 3.0"), out);
++        } finally {
++            buf.release();
++            CollectorRegistry.defaultRegistry.unregister(g1);
++            CollectorRegistry.defaultRegistry.unregister(g2);
++            CollectorRegistry.defaultRegistry.unregister(g3);
++        }
++    }
++}

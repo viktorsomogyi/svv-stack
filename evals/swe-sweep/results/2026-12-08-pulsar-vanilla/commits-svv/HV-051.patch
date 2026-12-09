@@ -1,0 +1,120 @@
+# HV-51: propagate produced partition stats failures in transaction metadata
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TransactionsBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TransactionsBase.java
+index 8eff681..9630d4b 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TransactionsBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/TransactionsBase.java
+@@ -220,7 +220,7 @@ public abstract class TransactionsBase extends AdminResource {
+ 
+             FutureUtil.waitForAll(producedPartitionsFutures).whenComplete((x, t) -> {
+                 if (t != null) {
+-                    transactionMetadataFuture.completeExceptionally(e);
++                    transactionMetadataFuture.completeExceptionally(t);
+                     return;
+                 }
+ 
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TransactionsBaseMetadataTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TransactionsBaseMetadataTest.java
+new file mode 100644
+index 0000000..faa6a0f
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/impl/TransactionsBaseMetadataTest.java
+@@ -0,0 +1,100 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin.impl;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.timeout;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertTrue;
++import java.util.Collections;
++import java.util.concurrent.CompletableFuture;
++import javax.ws.rs.container.AsyncResponse;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.broker.TransactionMetadataStoreService;
++import org.apache.pulsar.broker.web.RestException;
++import org.apache.pulsar.client.admin.PulsarAdmin;
++import org.apache.pulsar.client.admin.PulsarAdminException;
++import org.apache.pulsar.client.admin.Transactions;
++import org.apache.pulsar.client.api.transaction.TxnID;
++import org.apache.pulsar.common.naming.TopicName;
++import org.apache.pulsar.common.util.FutureUtil;
++import org.apache.pulsar.transaction.coordinator.TxnMeta;
++import org.apache.pulsar.transaction.coordinator.proto.TxnStatus;
++import org.mockito.ArgumentCaptor;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class TransactionsBaseMetadataTest {
++
++    private static class TestTransactions extends TransactionsBase {
++        private final PulsarService pulsar;
++
++        TestTransactions(PulsarService pulsar) {
++            this.pulsar = pulsar;
++        }
++
++        @Override
++        protected PulsarService pulsar() {
++            return pulsar;
++        }
++
++        @Override
++        protected void validateTopicOwnership(TopicName topicName, boolean authoritative) {
++        }
++    }
++
++    @Test(timeOut = 30000)
++    public void testProducedPartitionStatsFailurePropagatesCause() throws Exception {
++        TxnID txnID = new TxnID(0, 1);
++        String topic = "persistent://public/default/tp";
++        TxnMeta txnMeta = mock(TxnMeta.class);
++        when(txnMeta.id()).thenReturn(txnID);
++        when(txnMeta.status()).thenReturn(TxnStatus.OPEN);
++        when(txnMeta.ackedPartitions()).thenReturn(Collections.emptyList());
++        when(txnMeta.producedPartitions()).thenReturn(Collections.singletonList(topic));
++
++        PulsarAdminException.NotFoundException cause =
++                new PulsarAdminException.NotFoundException(new RuntimeException("not found"), "not found", 404);
++        Transactions transactions = mock(Transactions.class);
++        when(transactions.getTransactionInBufferStatsAsync(any(TxnID.class), anyString()))
++                .thenReturn(FutureUtil.failedFuture(cause));
++        PulsarAdmin admin = mock(PulsarAdmin.class);
++        when(admin.transactions()).thenReturn(transactions);
++
++        TransactionMetadataStoreService tmss = mock(TransactionMetadataStoreService.class);
++        when(tmss.getTxnMeta(any(TxnID.class))).thenReturn(CompletableFuture.completedFuture(txnMeta));
++        PulsarService pulsar = mock(PulsarService.class);
++        when(pulsar.getAdminClient()).thenReturn(admin);
++        when(pulsar.getTransactionMetadataStoreService()).thenReturn(tmss);
++
++        AsyncResponse asyncResponse = mock(AsyncResponse.class);
++        long start = System.currentTimeMillis();
++        new TestTransactions(pulsar).internalGetTransactionMetadata(asyncResponse, true, 0, 1);
++        long elapsed = System.currentTimeMillis() - start;
++
++        ArgumentCaptor<Throwable> captor = ArgumentCaptor.forClass(Throwable.class);
++        verify(asyncResponse, timeout(5000)).resume(captor.capture());
++        assertTrue(elapsed < 5000, "took " + elapsed + " ms");
++        assertTrue(captor.getValue() instanceof RestException);
++        assertTrue(captor.getValue().getMessage().contains("not found"), captor.getValue().getMessage());
++    }
++}

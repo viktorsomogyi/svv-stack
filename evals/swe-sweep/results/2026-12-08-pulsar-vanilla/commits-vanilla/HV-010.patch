@@ -1,0 +1,24 @@
+# HV-10: PerformanceTransaction: periodic total counts ended transactions
+# Shared with other commits (combined final diff): pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceTransaction.java [HV-10,HV-79]
+diff --git a/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceTransaction.java b/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceTransaction.java
+index 2410bd6..af1f3f2 100644
+--- a/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceTransaction.java
++++ b/pulsar-testclient/src/main/java/org/apache/pulsar/testclient/PerformanceTransaction.java
+@@ -476,7 +476,7 @@ public class PerformanceTransaction {
+                         }
+ 
+                         if (rateLimiter != null){
+-                            rateLimiter.tryAcquire();
++                            rateLimiter.acquire();
+                         }
+                         if (!arguments.isDisableTransaction) {
+                             if (!arguments.isAbortTransaction) {
+@@ -561,7 +561,7 @@ public class PerformanceTransaction {
+             }
+             long now = System.nanoTime();
+             double elapsed = (now - oldTime) / 1e9;
+-            long total = totalNumEndTxnOpFailed.sum() + totalNumTxnOpenTxnSuccess.sum();
++            long total = totalNumEndTxnOpFailed.sum() + totalNumEndTxnOpSuccess.sum();
+             double rate = numTxnOpSuccess.sumThenReset() / elapsed;
+             reportSendHistogram = messageSendRecorder.getIntervalHistogram(reportSendHistogram);
+             reportAckHistogram = messageAckRecorder.getIntervalHistogram(reportAckHistogram);

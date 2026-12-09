@@ -1,0 +1,204 @@
+# HV-83: drop stale-epoch messages in multi-topic receiveAsync
+# Shared with other commits (combined final diff): pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java [HV-1,HV-83]
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java
+index 689c4eb..7d5c783 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/ConsumerBase.java
+@@ -1084,8 +1084,11 @@ public abstract class ConsumerBase<T> extends HandlerState implements Consumer<T
+                 && message.getConsumerEpoch() < CONSUMER_EPOCH.get(this)) {
+             log.warn("Consumer filter old epoch message, topic : [{}], messageId : [{}], messageConsumerEpoch : [{}], "
+                     + "consumerEpoch : [{}]", topic, message.getMessageId(), message.getConsumerEpoch(), consumerEpoch);
++            boolean pooled = message.isPoolMessage();
+             message.release();
+-            message.recycle();
++            if (!pooled) {
++                message.recycle();
++            }
+             return false;
+         }
+         return true;
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/MessageImpl.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/MessageImpl.java
+index 2fb9311..2c68b7c 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/MessageImpl.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/MessageImpl.java
+@@ -668,6 +668,10 @@ public class MessageImpl<T> implements Message<T> {
+         }
+     }
+ 
++    boolean isPoolMessage() {
++        return poolMessage;
++    }
++
+     @Override
+     public void release() {
+         if (poolMessage) {
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImpl.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImpl.java
+index abfa5f7..b1e5478 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImpl.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImpl.java
+@@ -445,12 +445,19 @@ public class MultiTopicsConsumerImpl<T> extends ConsumerBase<T> {
+         CompletableFuture<Message<T>> result = cancellationHandler.createFuture();
+         internalPinnedExecutor.execute(() -> {
+             Message<T> message = incomingMessages.poll();
++            while (message != null) {
++                decreaseIncomingMessageSize(message);
++                checkState(message instanceof TopicMessageImpl);
++                if (isValidConsumerEpoch(message)) {
++                    break;
++                }
++                resumeReceivingFromPausedConsumersIfNeeded();
++                message = incomingMessages.poll();
++            }
+             if (message == null) {
+                 pendingReceives.add(result);
+                 cancellationHandler.setCancelAction(() -> pendingReceives.remove(result));
+             } else {
+-                decreaseIncomingMessageSize(message);
+-                checkState(message instanceof TopicMessageImpl);
+                 unAckedMessageTracker.add(message.getMessageId(), message.getRedeliveryCount());
+                 resumeReceivingFromPausedConsumersIfNeeded();
+                 result.complete(message);
+diff --git a/pulsar-client/src/test/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImplReceiveAsyncEpochTest.java b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImplReceiveAsyncEpochTest.java
+new file mode 100644
+index 0000000..46f8ece
+--- /dev/null
++++ b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/MultiTopicsConsumerImplReceiveAsyncEpochTest.java
+@@ -0,0 +1,138 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.impl;
++
++import static org.apache.pulsar.client.impl.ClientTestFixtures.createPulsarClientMockWithMockedClientCnx;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertFalse;
++import static org.testng.Assert.assertTrue;
++import io.netty.buffer.ByteBuf;
++import io.netty.buffer.Unpooled;
++import java.util.Optional;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.TimeUnit;
++import org.apache.pulsar.client.api.Message;
++import org.apache.pulsar.client.api.MessageId;
++import org.apache.pulsar.client.api.Schema;
++import org.apache.pulsar.client.api.SubscriptionType;
++import org.apache.pulsar.client.impl.conf.ConsumerConfigurationData;
++import org.apache.pulsar.client.util.ExecutorProvider;
++import org.apache.pulsar.common.api.proto.MessageMetadata;
++import org.awaitility.Awaitility;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++public class MultiTopicsConsumerImplReceiveAsyncEpochTest {
++
++    private static final String TOPIC = "persistent://public/default/receive-async-epoch";
++
++    private ExecutorProvider executorProvider;
++    private ExecutorService internalExecutor;
++
++    @BeforeMethod(alwaysRun = true)
++    public void setUp() {
++        executorProvider = new ExecutorProvider(1, "MultiTopicsConsumerImplReceiveAsyncEpochTest");
++        internalExecutor = Executors.newSingleThreadScheduledExecutor();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    public void cleanUp() {
++        if (executorProvider != null) {
++            executorProvider.shutdownNow();
++            executorProvider = null;
++        }
++        if (internalExecutor != null) {
++            internalExecutor.shutdownNow();
++            internalExecutor = null;
++        }
++    }
++
++    private MultiTopicsConsumerImpl<byte[]> createConsumer(SubscriptionType subscriptionType) {
++        ConsumerConfigurationData<byte[]> conf = new ConsumerConfigurationData<>();
++        conf.setSubscriptionName("sub");
++        conf.setSubscriptionType(subscriptionType);
++        PulsarClientImpl client = createPulsarClientMockWithMockedClientCnx(executorProvider, internalExecutor);
++        MultiTopicsConsumerImpl<byte[]> consumer = new MultiTopicsConsumerImpl<>(client, conf, executorProvider,
++                new CompletableFuture<>(), Schema.BYTES, null, true);
++        consumer.setState(HandlerState.State.Ready);
++        return consumer;
++    }
++
++    private static TopicMessageImpl<byte[]> createMessage(long entryId, long consumerEpoch) {
++        MessageMetadata metadata = new MessageMetadata().setProducerName("p").setSequenceId(entryId)
++                .setPublishTime(1);
++        MessageImpl<byte[]> msg = new MessageImpl<>(TOPIC, new MessageIdImpl(1, entryId, -1), metadata,
++                Unpooled.wrappedBuffer(new byte[]{1}), Optional.empty(), null, Schema.BYTES, 0, false,
++                consumerEpoch);
++        return new TopicMessageImpl<>(TOPIC, TOPIC, msg, null);
++    }
++
++    @Test(timeOut = 30000)
++    public void testReceiveAsyncSkipsStaleEpochMessage() throws Exception {
++        MultiTopicsConsumerImpl<byte[]> consumer = createConsumer(SubscriptionType.Failover);
++        ConsumerBase.CONSUMER_EPOCH.set(consumer, 1);
++        TopicMessageImpl<byte[]> valid = createMessage(2, 1);
++        MessageId validId = valid.getMessageId();
++        consumer.incomingMessages.add(createMessage(1, 0));
++        consumer.incomingMessages.add(valid);
++
++        Message<byte[]> received = consumer.receiveAsync().get(10, TimeUnit.SECONDS);
++
++        assertEquals(received.getMessageId(), validId);
++        assertTrue(consumer.incomingMessages.isEmpty());
++        assertFalse(consumer.hasNextPendingReceive());
++    }
++
++    @Test(timeOut = 30000)
++    public void testReceiveAsyncSkipsPooledStaleEpochMessage() throws Exception {
++        MultiTopicsConsumerImpl<byte[]> consumer = createConsumer(SubscriptionType.Failover);
++        ConsumerBase.CONSUMER_EPOCH.set(consumer, 1);
++        ByteBuf stalePayload = Unpooled.buffer(1).writeByte(1);
++        MessageMetadata metadata = new MessageMetadata().setProducerName("p").setSequenceId(1).setPublishTime(1);
++        MessageImpl<byte[]> stale = MessageImpl.create(TOPIC, new MessageIdImpl(1, 1, -1), metadata, stalePayload,
++                Optional.empty(), null, Schema.BYTES, 0, true, 0);
++        stalePayload.release();
++        TopicMessageImpl<byte[]> valid = createMessage(2, 1);
++        MessageId validId = valid.getMessageId();
++        consumer.incomingMessages.add(new TopicMessageImpl<>(TOPIC, TOPIC, stale, null));
++        consumer.incomingMessages.add(valid);
++
++        Message<byte[]> received = consumer.receiveAsync().get(10, TimeUnit.SECONDS);
++
++        assertEquals(received.getMessageId(), validId);
++        assertEquals(stalePayload.refCnt(), 0);
++        assertTrue(consumer.incomingMessages.isEmpty());
++    }
++
++    @Test(timeOut = 30000)
++    public void testReceiveAsyncStaysPendingWhenOnlyStaleEpochMessageQueued() throws Exception {
++        MultiTopicsConsumerImpl<byte[]> consumer = createConsumer(SubscriptionType.Exclusive);
++        ConsumerBase.CONSUMER_EPOCH.set(consumer, 1);
++        consumer.incomingMessages.add(createMessage(1, 0));
++
++        CompletableFuture<Message<byte[]>> future = consumer.receiveAsync();
++
++        Awaitility.await().atMost(10, TimeUnit.SECONDS).until(consumer::hasNextPendingReceive);
++        assertFalse(future.isDone());
++        assertTrue(consumer.incomingMessages.isEmpty());
++    }
++}

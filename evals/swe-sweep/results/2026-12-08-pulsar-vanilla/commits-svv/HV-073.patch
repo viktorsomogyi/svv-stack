@@ -1,0 +1,215 @@
+# HV-73: read at most the requested number of entries from the compacted ledger
+# Shared with other commits (combined final diff): managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java [HV-72,HV-73,HV-78]
+diff --git a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java
+index 006acca..daba200 100644
+--- a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java
++++ b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/OpReadEntry.java
+@@ -48,7 +48,7 @@ class OpReadEntry implements ReadEntriesCallback {
+     public static OpReadEntry create(ManagedCursorImpl cursor, PositionImpl readPositionRef, int count,
+             ReadEntriesCallback callback, Object ctx, PositionImpl maxPosition) {
+         OpReadEntry op = RECYCLER.get();
+-        op.readPosition = cursor.ledger.startReadOperationOnLedger(readPositionRef, op);
++        op.readPosition = cursor.ledger.startReadOperationOnLedger(readPositionRef);
+         op.cursor = cursor;
+         op.count = count;
+         op.callback = callback;
+@@ -89,9 +89,8 @@ class OpReadEntry implements ReadEntriesCallback {
+ 
+     @Override
+     public void readEntriesFailed(ManagedLedgerException exception, Object ctx) {
+-        cursor.readOperationCompleted();
+-
+         if (!entries.isEmpty()) {
++            cursor.readOperationCompleted();
+             // There were already some entries that were read before, we can return them
+             cursor.ledger.getExecutor().execute(safeRun(() -> {
+                 callback.readEntriesComplete(entries, ctx);
+@@ -104,6 +103,7 @@ class OpReadEntry implements ReadEntriesCallback {
+             final Position nexReadPosition = cursor.getNextLedgerPosition(readPosition.getLedgerId());
+             // fail callback if it couldn't find next valid ledger
+             if (nexReadPosition == null) {
++                cursor.readOperationCompleted();
+                 callback.readEntriesFailed(exception, ctx);
+                 cursor.ledger.mbean.recordReadEntriesError();
+                 recycle();
+@@ -112,6 +112,7 @@ class OpReadEntry implements ReadEntriesCallback {
+             updateReadPosition(nexReadPosition);
+             checkReadCompletion();
+         } else {
++            cursor.readOperationCompleted();
+             if (!(exception instanceof TooManyRequestsException)) {
+                 log.warn("[{}][{}] read failed from ledger at position:{}", cursor.ledger.getName(),
+                         cursor.getName(), readPosition, exception);
+@@ -140,20 +141,24 @@ class OpReadEntry implements ReadEntriesCallback {
+ 
+             // We still have more entries to read from the next ledger, schedule a new async operation
+             cursor.ledger.getExecutor().execute(safeRun(() -> {
+-                readPosition = cursor.ledger.startReadOperationOnLedger(nextReadPosition, OpReadEntry.this);
++                readPosition = cursor.ledger.startReadOperationOnLedger(nextReadPosition);
+                 cursor.ledger.asyncReadEntries(OpReadEntry.this);
+             }));
+         } else {
+-            // The reading was already completed, release resources and trigger callback
+-            try {
+-                cursor.readOperationCompleted();
++            completeRead();
++        }
++    }
+ 
+-            } finally {
+-                cursor.ledger.getExecutor().executeOrdered(cursor.ledger.getName(), safeRun(() -> {
+-                    callback.readEntriesComplete(entries, ctx);
+-                    recycle();
+-                }));
+-            }
++    void completeRead() {
++        // The reading was already completed, release resources and trigger callback
++        try {
++            cursor.readOperationCompleted();
++
++        } finally {
++            cursor.ledger.getExecutor().executeOrdered(cursor.ledger.getName(), safeRun(() -> {
++                callback.readEntriesComplete(entries, ctx);
++                recycle();
++            }));
+         }
+     }
+ 
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/compaction/CompactedTopicImpl.java b/pulsar-broker/src/main/java/org/apache/pulsar/compaction/CompactedTopicImpl.java
+index 2431d14..1bbb8f5 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/compaction/CompactedTopicImpl.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/compaction/CompactedTopicImpl.java
+@@ -119,7 +119,7 @@ public class CompactedTopicImpl implements CompactedTopic {
+                                 return CompletableFuture.completedFuture(null);
+                             } else {
+                                 long endPoint = Math.min(context.ledger.getLastAddConfirmed(),
+-                                                         startPoint + numberOfEntriesToRead);
++                                                         startPoint + numberOfEntriesToRead - 1);
+                                 if (startPoint == NEWER_THAN_COMPACTED) {
+                                     cursor.seek(compactionHorizon.getNext());
+                                     callback.readEntriesComplete(Collections.emptyList(), readEntriesCtx);
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/compaction/CompactedTopicReadCountTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/compaction/CompactedTopicReadCountTest.java
+new file mode 100644
+index 0000000..46a3256
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/compaction/CompactedTopicReadCountTest.java
+@@ -0,0 +1,119 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.compaction;
++
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.when;
++import io.netty.buffer.ByteBufUtil;
++import io.netty.buffer.Unpooled;
++import java.util.List;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.TimeUnit;
++import lombok.Cleanup;
++import org.apache.bookkeeper.client.BookKeeper;
++import org.apache.bookkeeper.client.LedgerHandle;
++import org.apache.bookkeeper.mledger.AsyncCallbacks;
++import org.apache.bookkeeper.mledger.Entry;
++import org.apache.bookkeeper.mledger.ManagedCursor;
++import org.apache.bookkeeper.mledger.ManagedLedgerException;
++import org.apache.bookkeeper.mledger.impl.PositionImpl;
++import org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest;
++import org.apache.pulsar.broker.service.Consumer;
++import org.apache.pulsar.client.api.MessageId;
++import org.apache.pulsar.client.api.RawMessage;
++import org.apache.pulsar.client.impl.RawMessageImpl;
++import org.apache.pulsar.common.api.proto.MessageIdData;
++import org.testng.Assert;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.DataProvider;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-compaction")
++public class CompactedTopicReadCountTest extends MockedPulsarServiceBaseTest {
++
++    private static final long LEDGER_ID = 10L;
++    private static final int ENTRY_COUNT = 5;
++
++    @BeforeMethod
++    @Override
++    public void setup() throws Exception {
++        super.internalSetup();
++    }
++
++    @AfterMethod(alwaysRun = true)
++    @Override
++    public void cleanup() throws Exception {
++        super.internalCleanup();
++    }
++
++    @DataProvider(name = "entriesToRead")
++    public Object[][] entriesToRead() {
++        return new Object[][] {{1}, {2}, {3}};
++    }
++
++    private long buildCompactedLedger(BookKeeper bk) throws Exception {
++        LedgerHandle lh = bk.createLedger(1, 1,
++                Compactor.COMPACTED_TOPIC_LEDGER_DIGEST_TYPE,
++                Compactor.COMPACTED_TOPIC_LEDGER_PASSWORD);
++        for (int i = 0; i < ENTRY_COUNT; i++) {
++            MessageIdData id = new MessageIdData().setLedgerId(LEDGER_ID).setEntryId(i);
++            @Cleanup
++            RawMessage m = new RawMessageImpl(id, Unpooled.EMPTY_BUFFER);
++            lh.addEntry(ByteBufUtil.getBytes(m.serialize()));
++        }
++        lh.close();
++        return lh.getId();
++    }
++
++    @Test(dataProvider = "entriesToRead")
++    public void testReadsRequestedNumberOfEntries(int numberOfEntriesToRead) throws Exception {
++        BookKeeper bk = pulsar.getBookKeeperClient();
++        CompactedTopicImpl compactedTopic = new CompactedTopicImpl(bk);
++        compactedTopic.newCompactedLedger(PositionImpl.get(LEDGER_ID, ENTRY_COUNT - 1), buildCompactedLedger(bk))
++                .get(30, TimeUnit.SECONDS);
++
++        ManagedCursor cursor = mock(ManagedCursor.class);
++        when(cursor.getReadPosition()).thenReturn(PositionImpl.get(LEDGER_ID, 0));
++        Consumer consumer = mock(Consumer.class);
++        when(consumer.getStartMessageId()).thenReturn(MessageId.earliest);
++
++        CompletableFuture<List<Entry>> result = new CompletableFuture<>();
++        compactedTopic.asyncReadEntriesOrWait(cursor, numberOfEntriesToRead, false,
++                new AsyncCallbacks.ReadEntriesCallback() {
++                    @Override
++                    public void readEntriesComplete(List<Entry> entries, Object ctx) {
++                        result.complete(entries);
++                    }
++
++                    @Override
++                    public void readEntriesFailed(ManagedLedgerException exception, Object ctx) {
++                        result.completeExceptionally(exception);
++                    }
++                }, consumer);
++
++        List<Entry> entries = result.get(30, TimeUnit.SECONDS);
++        try {
++            Assert.assertEquals(entries.size(), numberOfEntriesToRead);
++            Assert.assertEquals(entries.get(0).getPosition(), PositionImpl.get(LEDGER_ID, 0));
++        } finally {
++            entries.forEach(Entry::release);
++        }
++    }
++}

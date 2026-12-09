@@ -1,0 +1,5 @@
+# HV-58: choose broker connection TLS type from brokerClientTlsEnabledWithKeyStore
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit 382131b (review only `git diff 382131b...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-58): DirectProxyHandler chose KeyStore vs PEM TLS for the outbound proxy→broker connection from tlsEnabledWithKeyStore (proxy listener setting) instead of brokerClientTlsEnabledWithKeyStore, which lookups (ProxyConnection.createClientConfiguration) use. Fix: use isBrokerClientTlsEnabledWithKeyStore(). Scope: that line. New test class DirectProxyHandlerBrokerTlsTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

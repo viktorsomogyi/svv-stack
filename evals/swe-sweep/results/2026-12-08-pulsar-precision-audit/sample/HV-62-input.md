@@ -1,0 +1,5 @@
+# HV-62: report dropped messages, not drop events, in producer msgDropRate
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit 1a8c619 (review only `git diff 1a8c619...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-62): broker Producer.recordMessageDrop records dropped message counts as Rate event values, but updateRates() used getRate() (event count), so a dropped batch of N counted as 1 in msgDropRate. Fix: getValueRate(), like NonPersistentSubscription/Topic. Scope: that line. New test class ProducerMessageDropRateTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.

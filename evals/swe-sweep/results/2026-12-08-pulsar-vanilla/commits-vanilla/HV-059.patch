@@ -1,0 +1,75 @@
+# HV-59: MetadataStoreCacheLoader.init: wait for initial broker list using milliseconds timeout
+diff --git a/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoader.java b/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoader.java
+index eada0db..c7e13bd 100644
+--- a/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoader.java
++++ b/pulsar-broker-common/src/main/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoader.java
+@@ -80,7 +80,7 @@ public class MetadataStoreCacheLoader implements Closeable {
+ 
+         // Do initial fetch of brokers list
+         updateBrokerList(loadReportResources.getChildren(LOADBALANCE_BROKERS_ROOT)).get(operationTimeoutMs,
+-                TimeUnit.SECONDS);
++                TimeUnit.MILLISECONDS);
+     }
+ 
+     public List<LoadManagerReport> getAvailableBrokers() {
+diff --git a/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoaderTimeoutTest.java b/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoaderTimeoutTest.java
+new file mode 100644
+index 0000000..0864d79
+--- /dev/null
++++ b/pulsar-broker-common/src/test/java/org/apache/pulsar/broker/resources/MetadataStoreCacheLoaderTimeoutTest.java
+@@ -0,0 +1,55 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.resources;
++
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.mock;
++import static org.testng.Assert.assertTrue;
++import static org.testng.Assert.fail;
++import java.util.Collections;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.TimeoutException;
++import org.apache.pulsar.metadata.api.MetadataStore;
++import org.testng.annotations.Test;
++
++public class MetadataStoreCacheLoaderTimeoutTest {
++
++    @Test(timeOut = 30000)
++    public void testInitialFetchTimeoutIsInMillis() throws Exception {
++        LoadManagerReportResources loadReportResources = mock(LoadManagerReportResources.class);
++        doReturn(mock(MetadataStore.class)).when(loadReportResources).getStore();
++        doReturn(Collections.singletonList("broker-1")).when(loadReportResources)
++                .getChildren(MetadataStoreCacheLoader.LOADBALANCE_BROKERS_ROOT);
++        // the load report is never returned
++        doReturn(new CompletableFuture<>()).when(loadReportResources)
++                .getAsync(MetadataStoreCacheLoader.LOADBALANCE_BROKERS_ROOT + "/broker-1");
++        PulsarResources pulsarResources = mock(PulsarResources.class);
++        doReturn(loadReportResources).when(pulsarResources).getLoadReportResources();
++
++        long start = System.currentTimeMillis();
++        try {
++            new MetadataStoreCacheLoader(pulsarResources, 100);
++            fail("initial fetch should time out");
++        } catch (TimeoutException e) {
++            // expected
++        }
++        long elapsed = System.currentTimeMillis() - start;
++        assertTrue(elapsed < 10000, "timeout of 100 ms took " + elapsed + " ms");
++    }
++}

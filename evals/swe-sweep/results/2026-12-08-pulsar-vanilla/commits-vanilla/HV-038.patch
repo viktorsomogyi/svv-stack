@@ -1,0 +1,41 @@
+# HV-38: PersistentTopicsBase.internalSkipMessages: authorize against the subscription
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java [HV-33,HV-37,HV-38,HV-77]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java
+index 9c553f2..877e273 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java
+@@ -974,7 +974,7 @@ public class PersistentTopicsBase extends AdminResource {
+                     "maxUnackedNum must be 0 or more");
+         }
+ 
+-        return getTopicPoliciesAsyncWithRetry(topicName)
++        return getTopicPoliciesAsyncWithRetry(topicName, isGlobal)
+             .thenCompose(op -> {
+                 TopicPolicies topicPolicies = op.orElseGet(TopicPolicies::new);
+                 topicPolicies.setMaxUnackedMessagesOnConsumer(maxUnackedNum);
+@@ -1835,7 +1835,7 @@ public class PersistentTopicsBase extends AdminResource {
+             future = CompletableFuture.completedFuture(null);
+         }
+         future.thenCompose(__ -> validateTopicOwnershipAsync(topicName, authoritative))
+-                .thenCompose(__ -> validateTopicOperationAsync(topicName, TopicOperation.SKIP))
++                .thenCompose(__ -> validateTopicOperationAsync(topicName, TopicOperation.SKIP, subName))
+                 .thenCompose(__ -> getPartitionedTopicMetadataAsync(topicName, authoritative, false)
+                      .thenCompose(partitionMetadata -> {
+                          if (partitionMetadata.partitions > 0) {
+@@ -2205,7 +2205,7 @@ public class PersistentTopicsBase extends AdminResource {
+                             try {
+                                 pulsar().getAdminClient().topics()
+                                         .createSubscriptionAsync(topicNamePartition.toString(),
+-                                                subscriptionName, targetMessageId, false, properties)
++                                                subscriptionName, targetMessageId, replicated, properties)
+                                         .handle((r, ex) -> {
+                                             if (ex != null) {
+                                                 // fail the operation on unknown exception or
+@@ -3248,6 +3248,7 @@ public class PersistentTopicsBase extends AdminResource {
+                         return CompletableFuture.completedFuture(null);
+                     }
+                     op.get().setRetentionPolicies(null);
++                    op.get().setIsGlobal(isGlobal);
+                     return pulsar().getTopicPoliciesService().updateTopicPoliciesAsync(topicName, op.get());
+                 });
+     }

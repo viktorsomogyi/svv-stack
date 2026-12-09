@@ -1,0 +1,87 @@
+# HV-55: apply retry and dead letter settings on sink update
+diff --git a/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsValidateUpdateRetryTest.java b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsValidateUpdateRetryTest.java
+new file mode 100644
+index 0000000..2506d25
+--- /dev/null
++++ b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/SinkConfigUtilsValidateUpdateRetryTest.java
+@@ -0,0 +1,80 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.utils;
++
++import static org.testng.Assert.assertEquals;
++import java.util.HashMap;
++import java.util.Map;
++import org.apache.pulsar.common.functions.ConsumerConfig;
++import org.apache.pulsar.common.functions.FunctionConfig;
++import org.apache.pulsar.common.io.SinkConfig;
++import org.testng.annotations.Test;
++
++public class SinkConfigUtilsValidateUpdateRetryTest {
++
++    private SinkConfig createSinkConfig() {
++        SinkConfig sinkConfig = new SinkConfig();
++        sinkConfig.setTenant("test-tenant");
++        sinkConfig.setNamespace("test-namespace");
++        sinkConfig.setName("test-sink");
++        sinkConfig.setParallelism(1);
++        sinkConfig.setClassName("org.example.Sink");
++        Map<String, ConsumerConfig> inputSpecs = new HashMap<>();
++        inputSpecs.put("test-input", ConsumerConfig.builder().isRegexPattern(true).serdeClassName("test-serde").build());
++        sinkConfig.setInputSpecs(inputSpecs);
++        sinkConfig.setProcessingGuarantees(FunctionConfig.ProcessingGuarantees.ATLEAST_ONCE);
++        sinkConfig.setRetainOrdering(false);
++        sinkConfig.setRetainKeyOrdering(false);
++        sinkConfig.setConfigs(new HashMap<>());
++        sinkConfig.setAutoAck(true);
++        sinkConfig.setTimeoutMs(2000L);
++        sinkConfig.setArchive("DummyArchive.nar");
++        sinkConfig.setCleanupSubscription(true);
++        sinkConfig.setMaxMessageRetries(1);
++        sinkConfig.setDeadLetterTopic("old-dlq");
++        sinkConfig.setNegativeAckRedeliveryDelayMs(100L);
++        return sinkConfig;
++    }
++
++    @Test
++    public void testMergeRetryFields() {
++        SinkConfig existing = createSinkConfig();
++        SinkConfig newConfig = createSinkConfig();
++        newConfig.setMaxMessageRetries(5);
++        newConfig.setDeadLetterTopic("new-dlq");
++        newConfig.setNegativeAckRedeliveryDelayMs(3000L);
++        SinkConfig merged = SinkConfigUtils.validateUpdate(existing, newConfig);
++        assertEquals(merged.getMaxMessageRetries(), Integer.valueOf(5));
++        assertEquals(merged.getDeadLetterTopic(), "new-dlq");
++        assertEquals(merged.getNegativeAckRedeliveryDelayMs(), Long.valueOf(3000L));
++    }
++
++    @Test
++    public void testUnsetRetryFieldsKeepExisting() {
++        SinkConfig existing = createSinkConfig();
++        SinkConfig newConfig = createSinkConfig();
++        newConfig.setMaxMessageRetries(null);
++        newConfig.setDeadLetterTopic(null);
++        newConfig.setNegativeAckRedeliveryDelayMs(null);
++        SinkConfig merged = SinkConfigUtils.validateUpdate(existing, newConfig);
++        assertEquals(merged.getMaxMessageRetries(), Integer.valueOf(1));
++        assertEquals(merged.getDeadLetterTopic(), "old-dlq");
++        assertEquals(merged.getNegativeAckRedeliveryDelayMs(), Long.valueOf(100L));
++    }
++}

@@ -1,0 +1,74 @@
+# HV-28: ManagedLedgerImpl: compare ledger age against jittered maximum rollover time
+diff --git a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
+index 87f97ca..53522f3 100644
+--- a/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
++++ b/managed-ledger/src/main/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerImpl.java
+@@ -3521,7 +3521,7 @@ public class ManagedLedgerImpl implements ManagedLedger, CreateCallback {
+                 || currentLedgerSize >= (config.getMaxSizePerLedgerMb() * MegaByte));
+ 
+         long timeSinceLedgerCreationMs = clock.millis() - lastLedgerCreatedTimestamp;
+-        boolean maxLedgerTimeReached = timeSinceLedgerCreationMs >= config.getMaximumRolloverTimeMs();
++        boolean maxLedgerTimeReached = timeSinceLedgerCreationMs >= maximumRolloverTimeMs;
+ 
+         if (spaceQuotaReached || maxLedgerTimeReached) {
+             if (config.getMinimumRolloverTimeMs() > 0) {
+diff --git a/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerRolloverJitterTest.java b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerRolloverJitterTest.java
+new file mode 100644
+index 0000000..1503f74
+--- /dev/null
++++ b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedLedgerRolloverJitterTest.java
+@@ -0,0 +1,54 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.bookkeeper.mledger.impl;
++
++import static org.testng.Assert.assertFalse;
++import static org.testng.Assert.assertTrue;
++import java.lang.reflect.Field;
++import java.lang.reflect.Method;
++import java.util.concurrent.TimeUnit;
++import org.apache.bookkeeper.mledger.ManagedLedgerConfig;
++import org.apache.bookkeeper.test.MockedBookKeeperTestCase;
++import org.testng.annotations.Test;
++
++public class ManagedLedgerRolloverJitterTest extends MockedBookKeeperTestCase {
++
++    @Test
++    public void testMaxRolloverTimeUsesJitteredValue() throws Exception {
++        ManagedLedgerConfig conf = new ManagedLedgerConfig();
++        conf.setMinimumRolloverTime(0, TimeUnit.SECONDS);
++        conf.setMaximumRolloverTime(1, TimeUnit.SECONDS);
++        ManagedLedgerImpl ledger = (ManagedLedgerImpl) factory.open("rollover_jitter_ledger", conf);
++
++        Field maxField = ManagedLedgerImpl.class.getDeclaredField("maximumRolloverTimeMs");
++        maxField.setAccessible(true);
++        maxField.setLong(ledger, TimeUnit.MINUTES.toMillis(10));
++        Field lastCreated = ManagedLedgerImpl.class.getDeclaredField("lastLedgerCreatedTimestamp");
++        lastCreated.setAccessible(true);
++        lastCreated.setLong(ledger, System.currentTimeMillis() - 2000);
++
++        Method isFull = ManagedLedgerImpl.class.getDeclaredMethod("currentLedgerIsFull");
++        isFull.setAccessible(true);
++        assertFalse((Boolean) isFull.invoke(ledger));
++
++        lastCreated.setLong(ledger, System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(11));
++        assertTrue((Boolean) isFull.invoke(ledger));
++        ledger.close();
++    }
++}

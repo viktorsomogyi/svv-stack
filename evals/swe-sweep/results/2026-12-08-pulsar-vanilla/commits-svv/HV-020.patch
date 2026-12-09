@@ -1,0 +1,170 @@
+# HV-20: abort the transaction when commit fails because an op failed
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java [HV-20,HV-26], pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java [HV-19,HV-20,HV-36]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java
+index 0f8c182..ca2f448 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptorWithClassLoader.java
+@@ -21,6 +21,7 @@ package org.apache.pulsar.broker.intercept;
+ import io.netty.buffer.ByteBuf;
+ import java.io.IOException;
+ import java.util.Map;
++import javax.servlet.FilterChain;
+ import javax.servlet.ServletException;
+ import javax.servlet.ServletRequest;
+ import javax.servlet.ServletResponse;
+@@ -141,6 +142,20 @@ public class BrokerInterceptorWithClassLoader implements BrokerInterceptor {
+         }
+     }
+ 
++    @Override
++    public void onFilter(ServletRequest request, ServletResponse response, FilterChain chain)
++            throws IOException, ServletException {
++        ClassLoader previousContext = Thread.currentThread().getContextClassLoader();
++        FilterChain wrappedChain = (req, resp) -> {
++            try (ClassLoaderSwitcher ignored = new ClassLoaderSwitcher(previousContext)) {
++                chain.doFilter(req, resp);
++            }
++        };
++        try (ClassLoaderSwitcher ignored = new ClassLoaderSwitcher(classLoader)) {
++            this.interceptor.onFilter(request, response, wrappedChain);
++        }
++    }
++
+     @Override
+     public void initialize(PulsarService pulsarService) throws Exception {
+         try (ClassLoaderSwitcher ignored = new ClassLoaderSwitcher(classLoader)) {
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptors.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptors.java
+index 878f2cb..17a293f 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptors.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/intercept/BrokerInterceptors.java
+@@ -21,7 +21,10 @@ package org.apache.pulsar.broker.intercept;
+ import com.google.common.collect.ImmutableMap;
+ import io.netty.buffer.ByteBuf;
+ import java.io.IOException;
++import java.util.ArrayList;
++import java.util.List;
+ import java.util.Map;
++import javax.servlet.FilterChain;
+ import javax.servlet.ServletException;
+ import javax.servlet.ServletRequest;
+ import javax.servlet.ServletResponse;
+@@ -205,6 +208,21 @@ public class BrokerInterceptors implements BrokerInterceptor {
+         }
+     }
+ 
++    @Override
++    public void onFilter(ServletRequest request, ServletResponse response, FilterChain chain)
++            throws IOException, ServletException {
++        doFilter(new ArrayList<>(interceptors.values()), 0, request, response, chain);
++    }
++
++    private static void doFilter(List<BrokerInterceptorWithClassLoader> list, int index, ServletRequest request,
++                                 ServletResponse response, FilterChain chain) throws IOException, ServletException {
++        if (index >= list.size()) {
++            chain.doFilter(request, response);
++            return;
++        }
++        list.get(index).onFilter(request, response, (req, resp) -> doFilter(list, index + 1, req, resp, chain));
++    }
++
+     @Override
+     public void initialize(PulsarService pulsarService) throws Exception {
+         for (BrokerInterceptorWithClassLoader v : interceptors.values()) {
+diff --git a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java
+index aa7a180..edd94c2 100644
+--- a/pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java
++++ b/pulsar-client/src/main/java/org/apache/pulsar/client/impl/transaction/TransactionImpl.java
+@@ -171,6 +171,7 @@ public class TransactionImpl implements Transaction , TimerTask {
+             this.state = State.COMMITTING;
+             allOpComplete().whenComplete((v, e) -> {
+                 if (e != null) {
++                    this.state = State.ABORTING;
+                     abort().whenComplete((vx, ex) -> commitFuture.completeExceptionally(e));
+                 } else {
+                     tcClient.commitAsync(new TxnID(txnIdMostBits, txnIdLeastBits))
+@@ -203,9 +204,8 @@ public class TransactionImpl implements Transaction , TimerTask {
+                     log.error(e.getMessage());
+                 }
+                 if (cumulativeAckConsumers != null) {
+-                    cumulativeAckConsumers.forEach((consumer, integer) ->
+-                            cumulativeAckConsumers
+-                                    .putIfAbsent(consumer, consumer.clearIncomingMessagesAndGetMessageNumber()));
++                    cumulativeAckConsumers.replaceAll((consumer, ignored) ->
++                            consumer.clearIncomingMessagesAndGetMessageNumber());
+                 }
+                 tcClient.abortAsync(new TxnID(txnIdMostBits, txnIdLeastBits)).whenComplete((vx, ex) -> {
+                     if (cumulativeAckConsumers != null) {
+diff --git a/pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplCommitFailureTest.java b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplCommitFailureTest.java
+new file mode 100644
+index 0000000..8e18c0a
+--- /dev/null
++++ b/pulsar-client/src/test/java/org/apache/pulsar/client/impl/transaction/TransactionImplCommitFailureTest.java
+@@ -0,0 +1,68 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.client.impl.transaction;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyLong;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.times;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertSame;
++import static org.testng.Assert.fail;
++import io.netty.util.Timeout;
++import io.netty.util.Timer;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ExecutionException;
++import java.util.concurrent.TimeUnit;
++import org.apache.pulsar.client.api.MessageId;
++import org.apache.pulsar.client.api.transaction.TxnID;
++import org.apache.pulsar.client.impl.PulsarClientImpl;
++import org.testng.annotations.Test;
++
++public class TransactionImplCommitFailureTest {
++
++    @Test
++    public void testCommitAbortsTransactionWhenOpFailed() throws Exception {
++        PulsarClientImpl client = mock(PulsarClientImpl.class);
++        TransactionCoordinatorClientImpl tcClient = mock(TransactionCoordinatorClientImpl.class);
++        Timer timer = mock(Timer.class);
++        when(timer.newTimeout(any(), anyLong(), any())).thenReturn(mock(Timeout.class));
++        when(client.getTimer()).thenReturn(timer);
++        when(client.getTcClient()).thenReturn(tcClient);
++        when(tcClient.abortAsync(any())).thenReturn(CompletableFuture.completedFuture(null));
++
++        TransactionImpl transaction = new TransactionImpl(client, 60000, 1L, 2L);
++        RuntimeException opError = new RuntimeException("send failed");
++        CompletableFuture<MessageId> sendFuture = new CompletableFuture<>();
++        sendFuture.completeExceptionally(opError);
++        transaction.registerSendOp(sendFuture);
++
++        try {
++            transaction.commit().get(10, TimeUnit.SECONDS);
++            fail("commit should have failed");
++        } catch (ExecutionException e) {
++            assertSame(e.getCause(), opError);
++        }
++
++        verify(tcClient, times(1)).abortAsync(new TxnID(2L, 1L));
++        assertEquals(transaction.getState(), TransactionImpl.State.ABORTED);
++    }
++}

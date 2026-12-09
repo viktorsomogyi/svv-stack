@@ -1,6 +1,6 @@
 ---
 name: deliver-bugfix
-description: Take a bug from an issue-tracker ticket all the way to an open pull request. Read the ticket, set up a worktree, run the fix-bug skill to validate, reproduce, fix, and review it, then open the PR. Use whenever the user asks to fix, take, pick up, or deliver a bug or a ticket (for example "fix PROJ-123", "take this bug to a PR", "deliver a fix for this ticket"), even if they don't list the steps.
+description: Take a bug from an issue-tracker ticket all the way to an open pull request. Read the ticket, set up a worktree, check the upstream project for an existing fix when the repo is a fork, run the fix-bug skill to validate, reproduce, fix, and review it, then open the PR. Use whenever the user asks to fix, take, pick up, or deliver a bug or a ticket (for example "fix PROJ-123", "take this bug to a PR", "deliver a fix for this ticket"), even if they don't list the steps.
 argument-hint: "[ISSUE-KEY-OR-URL]"
 ---
 
@@ -43,7 +43,36 @@ If a worktree or branch for this ticket already exists (`git worktree list`),
 ask the user whether to reuse it instead of creating a second one. Run every
 later step inside the worktree.
 
-## 3. Fix the bug
+## 3. Look for an upstream fix
+
+If the repo forks another project, a bug in the fork is often fixed upstream
+already. Applying that fix is usually safer than writing a new one, and it keeps
+the fork closer to upstream.
+
+Find the upstream remote from `fork_of` in `workflow.md`, or from the
+project's instructions. If there's neither, skip this step and say so in the
+report. Otherwise fetch it and look for a fix on its default branch and on its
+maintained release branches:
+
+- Search commit messages for the ticket's terms and the affected class and
+  method names: `git log <fork_of>/<branch> --grep=<term> -i`.
+- Search for changes to the faulty expression: `git log -S'<expression>'` or
+  `-G'<regex>'` on the affected files, following renames.
+- Compare the faulty code with the upstream version:
+  `git show <fork_of>/<branch>:<path>`.
+
+Record one outcome:
+
+- **Fixed upstream:** the commit, its PR or issue, and the branches that have
+  it. Pass it to `fix-bug` as a candidate fix, applied with
+  `git cherry-pick -x <commit>`.
+- **Still upstream:** the bug is also on upstream's default branch, or on a
+  maintained release branch. The fix is a candidate for an upstream
+  contribution or backport; say which branches have the bug.
+- **Not applicable:** the code differs too much to tell, or the fork's own
+  code has the bug.
+
+## 4. Fix the bug
 
 Run the `fix-bug` skill in the worktree with these inputs:
 
@@ -51,12 +80,13 @@ Run the `fix-bug` skill in the worktree with these inputs:
   stack traces.
 - The ticket as the source of the expected behavior.
 - The issue key as the ID.
+- The upstream fix from step 3 as a candidate fix, if there is one.
 - Ask the user at the stop points.
 
 If `fix-bug` ends with any outcome but fixed, stop and pass its report to the
 user. Otherwise keep the report for the PR.
 
-## 4. Open the PR
+## 5. Open the PR
 
 If the project's instructions name a prose linter or other pre-PR check, run it
 and fix what it reports.
@@ -72,6 +102,10 @@ template's sections, however easy the choice was. Briefly list each alternative
 and why it wasn't chosen. Name the chosen approach and the reason, including
 when the user picked it.
 
+Say what step 3 found. If the fix is an upstream cherry-pick, link the upstream
+commit and its PR. If upstream still has the bug, say so and name the affected
+upstream branches, so the team can contribute the fix upstream.
+
 Open the PR as a draft with `gh pr create --draft`.
 
 ## Final report
@@ -79,6 +113,8 @@ Open the PR as a draft with `gh pr create --draft`.
 End with:
 
 - The ticket and a one-sentence root cause.
+- The upstream check: fixed upstream (with the commit), still upstream (with
+  the branches), not applicable, or skipped.
 - The reproducing test (`path:line`).
 - The alternatives and the chosen one, if there was more than one.
 - The complexity estimate.

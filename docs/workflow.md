@@ -12,6 +12,8 @@ remote = "upstream"
 branch_prefix = "svv/"
 worktree_root = "~/dev/worktrees"
 commit_args = ["--no-gpg-sign"]
+fork_of = "apache"
+fix_floor = "medium"
 ```
 
 | Key | Meaning | Default |
@@ -20,6 +22,8 @@ commit_args = ["--no-gpg-sign"]
 | `branch_prefix` | Text that starts every branch a skill creates, except the ones that name their own prefix. | The user's GitHub name followed by a slash. See the following section. |
 | `worktree_root` | The folder that holds new worktrees. | A sibling of the repo folder: `<repo>/../<repo-name>-worktrees`. |
 | `commit_args` | Extra arguments for `git commit`. | None. |
+| `fix_floor` | The lowest severity `hunt-and-verify` fixes when asked to fix what it confirms: `critical`, `high`, `medium`, or `low`. Bugs below it go to a backlog, and their candidates get cheaper verification. A caller can set another floor for one run. | `medium` |
+| `fork_of` | The remote of the upstream project this repo forks, for skills that look for an existing upstream fix. | None. The project's instructions may name the upstream project instead. Without either, those skills skip the upstream check. |
 
 ## Branch prefixes
 

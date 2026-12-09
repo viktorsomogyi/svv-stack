@@ -1,0 +1,167 @@
+# HV-58: BacklogQuotaManager.dropBacklogForTimeLimit: stop once nothing more can be skipped, compare age in ms
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java
+index c419012..1d4436f 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/service/BacklogQuotaManager.java
+@@ -212,11 +212,14 @@ public class BacklogQuotaManager {
+             try {
+                 for (;;) {
+                     ManagedCursor slowestConsumer = mLedger.getSlowestConsumer();
+-                    Position oldestPosition = slowestConsumer.getMarkDeletedPosition();
++                    // The oldest message still in the backlog of the slowest cursor is the first one after its
++                    // mark-delete position
++                    Position oldestPosition = mLedger.getNextValidPosition(
++                            (PositionImpl) slowestConsumer.getMarkDeletedPosition());
+                     ManagedLedgerInfo.LedgerInfo ledgerInfo = mLedger.getLedgerInfo(oldestPosition.getLedgerId()).get();
+                     // Timestamp only > 0 if ledger has been closed
+-                    if (ledgerInfo.getTimestamp() > 0
+-                            && currentMillis - ledgerInfo.getTimestamp() > quota.getLimitTime()) {
++                    if (ledgerInfo != null && ledgerInfo.getTimestamp() > 0
++                            && currentMillis - ledgerInfo.getTimestamp() > quota.getLimitTime() * 1000L) {
+                         // skip whole ledger for the slowest cursor
+                         PositionImpl nextPosition = mLedger.getNextValidPosition(
+                                 PositionImpl.get(ledgerInfo.getLedgerId(), ledgerInfo.getEntries() - 1));
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/BacklogQuotaManagerTimeEvictionTerminationTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/BacklogQuotaManagerTimeEvictionTerminationTest.java
+new file mode 100644
+index 0000000..000eea7
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/service/BacklogQuotaManagerTimeEvictionTerminationTest.java
+@@ -0,0 +1,138 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.service;
++
++import static org.testng.Assert.assertEquals;
++import com.google.common.collect.Sets;
++import java.net.URL;
++import java.time.Duration;
++import java.util.Optional;
++import java.util.concurrent.TimeUnit;
++import org.apache.pulsar.broker.PulsarService;
++import org.apache.pulsar.broker.ServiceConfiguration;
++import org.apache.pulsar.client.admin.PulsarAdmin;
++import org.apache.pulsar.client.api.Consumer;
++import org.apache.pulsar.client.api.Producer;
++import org.apache.pulsar.client.api.PulsarClient;
++import org.apache.pulsar.common.policies.data.BacklogQuota;
++import org.apache.pulsar.common.policies.data.ClusterData;
++import org.apache.pulsar.common.policies.data.PersistentTopicInternalStats;
++import org.apache.pulsar.common.policies.data.TenantInfoImpl;
++import org.apache.pulsar.zookeeper.LocalBookkeeperEnsemble;
++import org.awaitility.Awaitility;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++/**
++ * The time based consumer backlog eviction must terminate once there is nothing more to skip, so that the
++ * (single threaded) backlog quota checker can keep running further checks.
++ */
++@Test(groups = "broker")
++public class BacklogQuotaManagerTimeEvictionTerminationTest {
++    private static final int TIME_TO_CHECK_BACKLOG_QUOTA = 3;
++
++    private LocalBookkeeperEnsemble bkEnsemble;
++    private PulsarService pulsar;
++    private PulsarAdmin admin;
++    private URL adminUrl;
++
++    @BeforeMethod
++    void setup() throws Exception {
++        bkEnsemble = new LocalBookkeeperEnsemble(3, 0, () -> 0);
++        bkEnsemble.start();
++
++        ServiceConfiguration config = new ServiceConfiguration();
++        config.setZookeeperServers("127.0.0.1" + ":" + bkEnsemble.getZookeeperPort());
++        config.setAdvertisedAddress("localhost");
++        config.setWebServicePort(Optional.of(0));
++        config.setClusterName("usc");
++        config.setBrokerShutdownTimeoutMs(0L);
++        config.setBrokerServicePort(Optional.of(0));
++        config.setAuthorizationEnabled(false);
++        config.setAuthenticationEnabled(false);
++        config.setBacklogQuotaCheckIntervalInSeconds(TIME_TO_CHECK_BACKLOG_QUOTA);
++        config.setManagedLedgerMaxEntriesPerLedger(5);
++        config.setManagedLedgerMinLedgerRolloverTimeMinutes(0);
++        config.setAllowAutoTopicCreationType("non-partitioned");
++
++        pulsar = new PulsarService(config);
++        pulsar.start();
++
++        adminUrl = new URL("http://127.0.0.1" + ":" + pulsar.getListenPortHTTP().get());
++        admin = PulsarAdmin.builder().serviceHttpUrl(adminUrl.toString()).build();
++        admin.clusters().createCluster("usc", ClusterData.builder().serviceUrl(adminUrl.toString()).build());
++        admin.tenants().createTenant("prop",
++                new TenantInfoImpl(Sets.newHashSet("appid1"), Sets.newHashSet("usc")));
++        admin.namespaces().createNamespace("prop/ns-quota");
++        admin.namespaces().setNamespaceReplicationClusters("prop/ns-quota", Sets.newHashSet("usc"));
++    }
++
++    @AfterMethod(alwaysRun = true)
++    void shutdown() throws Exception {
++        if (admin != null) {
++            admin.close();
++        }
++        if (pulsar != null) {
++            pulsar.close();
++        }
++        if (bkEnsemble != null) {
++            bkEnsemble.stop();
++        }
++    }
++
++    @Test
++    public void testEvictionWithEmptyLastLedgerTerminates() throws Exception {
++        admin.namespaces().setBacklogQuota("prop/ns-quota",
++                BacklogQuota.builder()
++                        .limitTime(TIME_TO_CHECK_BACKLOG_QUOTA)
++                        .retentionPolicy(BacklogQuota.RetentionPolicy.consumer_backlog_eviction)
++                        .build(), BacklogQuota.BacklogQuotaType.message_age);
++        PulsarClient client = PulsarClient.builder().serviceUrl(adminUrl.toString())
++                .statsInterval(0, TimeUnit.SECONDS).build();
++        final String topic = "persistent://prop/ns-quota/topic-empty-ledger";
++        final String subName = "c1";
++
++        Consumer<byte[]> consumer = client.newConsumer().topic(topic).subscriptionName(subName).subscribe();
++        Producer<byte[]> producer = client.newProducer().topic(topic).create();
++        producer.send(new byte[1024]);
++        consumer.receive();
++
++        admin.topics().unload(topic);
++        Awaitility.await().until(consumer::isConnected);
++        PersistentTopicInternalStats internalStats = admin.topics().getInternalStats(topic);
++        assertEquals(internalStats.ledgers.size(), 2);
++        assertEquals(internalStats.ledgers.get(1).entries, 0);
++
++        // wait for the message to exceed the time quota and for the periodic check to evict it
++        TimeUnit.SECONDS.sleep(TIME_TO_CHECK_BACKLOG_QUOTA * 2 + 1);
++
++        // The backlog quota checker is single threaded: a new check can only run if the previous one terminated
++        admin.brokers().backlogQuotaCheckAsync().get(10, TimeUnit.SECONDS);
++
++        Awaitility.await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
++            pulsar.getBrokerService().updateRates();
++            assertEquals(admin.topics().getStats(topic).getSubscriptions().get(subName).getMsgBacklog(), 0);
++        });
++
++        producer.close();
++        consumer.close();
++        client.close();
++    }
++}

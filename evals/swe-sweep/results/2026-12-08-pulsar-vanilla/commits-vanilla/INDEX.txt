@@ -1,0 +1,85 @@
+HV-1	2 files (0 shared)	LeaderElectionImpl: keep Leading state when revalidating own value in same session
+HV-2	2 files (0 shared)	RocksdbMetadataStore: initialize sequential id key instead of clobbering instance id
+HV-3	1 files (0 shared)	PulsarLedgerManager: use find() for ledger path regex so metadata listeners are notified
+HV-4	2 files (0 shared)	ResourceLockImpl: mark lock for revalidation after reconnection on connectivity failure
+HV-5	2 files (0 shared)	MetadataCacheImpl: return the updated value when the operation is retried after bad version
+HV-6	2 files (0 shared)	InMemTransactionMetadataStore: count timeouts based on new status ABORTING
+HV-7	2 files (0 shared)	TopicName.getPartition: only return self when already the requested partition
+HV-8	2 files (0 shared)	websocket ProxyStats: count delivered messages from delivered counter
+HV-9	1 files (0 shared)	BrokerMonitor: put long-term rate and throughput in the columns matching the header
+HV-10	1 files (1 shared)	PerformanceTransaction: periodic total counts ended transactions
+HV-11	1 files (0 shared)	PerformanceProducer: compute aggregated Txn/s as transactions per second
+HV-12	1 files (0 shared)	PerformanceConsumer: honor --num-messages limit
+HV-13	2 files (0 shared)	BatchSourceExecutor: propagate first exception raised while closing
+HV-14	2 files (1 shared)	ContextImpl: return newly created thread-local producer
+HV-15	1 files (0 shared)	FunctionsImpl.updateFunction: download package using the package URL instead of function name
+HV-16	3 files (3 shared)	PulsarClientImpl: do not retry partitioned metadata lookup when throttled
+HV-17	2 files (1 shared)	UnAckedTopicMessageRedeliveryTracker: remove ack-timed-out messages of the topic
+HV-18	2 files (1 shared)	ReaderBuilderImpl.keyHashRange: reject range end equal to hash range size
+HV-19	2 files (0 shared)	SchemaDefinitionBuilderImpl: read jsr310 flag when its own property key is present
+HV-20	2 files (0 shared)	AvroSchema: register timestamp-micros conversion regardless of jsr310 setting
+HV-21	2 files (0 shared)	DeviationShedder: add moved bundle load to least loaded broker
+HV-22	1 files (0 shared)	SimpleLoadManagerImpl: compare bandwidth-in quota against old bandwidth-in
+HV-23	2 files (0 shared)	NonPersistentTopic.removeReplicator: remove replicator and complete future on success
+HV-24	2 files (0 shared)	SaslRoleToken: validate user role in two-argument constructor
+HV-25	1 files (0 shared)	ProxyService: recalculate proxy stats periodically instead of only once
+HV-26	2 files (0 shared)	PrometheusMetricsGeneratorUtils: emit well-formed labels when sample already has cluster label
+HV-27	1 files (0 shared)	PulsarLedgerManager.readLedgerMetadata: stop after reporting missing ledger
+HV-28	2 files (0 shared)	ManagedLedgerImpl: compare ledger age against jittered maximum rollover time
+HV-29	2 files (0 shared)	OwnershipCache.removeOwnership: drop released lock from locally acquired locks
+HV-30	2 files (1 shared)	PersistentTopic.publishTxnMessage: decrement pending writes when append is not allowed
+HV-31	2 files (0 shared)	ServerCnx.handleEndTxnOnPartition: pass txn id bits in the correct order
+HV-32	1 files (0 shared)	Producer.publishTxnMessage: do not publish when publish pre-checks fail
+HV-33	2 files (1 shared)	PersistentTopicsBase: read global/local policies consistently when setting maxUnackedMessagesOnConsumer
+HV-34	1 files (0 shared)	NamespacesBase: reject namespace creation once maxNamespacesPerTenant is reached
+HV-35	2 files (1 shared)	NamespacesBase.internalSplitNamespaceBundle: stop when split algorithm is unsupported
+HV-36	1 files (0 shared)	TenantsBase.getTenantAdmin: return after rejecting non super-user
+HV-37	1 files (1 shared)	PersistentTopicsBase.internalCreateSubscription: honor replicated flag for partitioned topics
+HV-38	1 files (1 shared)	PersistentTopicsBase.internalSkipMessages: authorize against the subscription
+HV-39	2 files (0 shared)	CliCommand.validateLatencySampleRate: reject zero sample rate
+HV-40	2 files (0 shared)	ManagedLedgerFactoryImpl.asyncDelete: delete from metadata when ledger failed to open
+HV-41	2 files (0 shared)	AggregatedNamespaceStats.reset: clear counters and compaction stats between namespaces
+HV-42	3 files (0 shared)	SystemTopicBasedTopicPoliciesService: avoid NPE cleaning cache when reader creation fails
+HV-43	1 files (0 shared)	TopicsBase.publishMessagesToPartition: return after rejecting partitioned topic name
+HV-44	1 files (0 shared)	DirectProxyHandler: use proxy local address as HAProxy destination
+HV-45	3 files (2 shared)	JCloudBlobStoreProvider S3 credentials: read secret from ACCESS_KEY_SECRET
+HV-46	1 files (0 shared)	BlockAwareSegmentInputStreamImpl.close: release resources on first close
+HV-47	1 files (0 shared)	FileStoreBackedReadHandleImpl.closeAsync: complete future on successful close
+HV-48	1 files (0 shared)	BlobStoreManagedLedgerOffloader.streamingOffload: return failed future when called twice
+HV-49	1 files (0 shared)	BookKeeperPackagesStorage.initializeDlogNamespace: rethrow non-NODEEXISTS ZK errors
+HV-50	1 files (1 shared)	NamespacesBase.internalRevokePermissionsOnSubscription: wait for revoke to complete
+HV-51	2 files (2 shared)	PersistentSubscription.redeliverUnacknowledgedMessages: skip positions already mark-deleted
+HV-52	1 files (1 shared)	PersistentTopic.getInternalStats: wait for ledger info and metadata before completing
+HV-53	2 files (0 shared)	TransactionsBase.getTransactionMetadata: fail future with produced-partition stats error
+HV-54	2 files (0 shared)	CmdPersistentTopics stats: use lazily initialized topics client
+HV-55	3 files (1 shared)	DLInputStream.read: return byte as unsigned value
+HV-56	1 files (1 shared)	KinesisSink: schedule publish retry backoff in milliseconds
+HV-57	2 files (0 shared)	BrokersImpl.backlogQuotaCheck: use the broker's backlog-quota-check REST path
+HV-58	2 files (0 shared)	BacklogQuotaManager.dropBacklogForTimeLimit: stop once nothing more can be skipped, compare age in ms
+HV-59	2 files (0 shared)	MetadataStoreCacheLoader.init: wait for initial broker list using milliseconds timeout
+HV-60	3 files (3 shared)	Go function instance: count processed-successfully once per message
+HV-61	2 files (0 shared)	CronTriggerer.init: reject null config with IllegalArgumentException
+HV-62	2 files (1 shared)	C++ ConsumerImpl: ack or track the chunks of the evicted pending chunked message
+HV-63	1 files (0 shared)	C++ ClientConnection: validate TLS hostname against the service URL host
+HV-64	1 files (0 shared)	C++ Commands::newAck: check validation error against ValidationError enum
+HV-65	0 files (0 shared)	C API pulsar_consumer_acknowledge_cumulative_id: acknowledge cumulatively
+HV-66	2 files (1 shared)	C++ KeySharedPolicy::setStickyRanges: store each range once
+HV-67	1 files (1 shared)	Python client subscribe: apply pattern_auto_discovery_period to the consumer configuration
+HV-68	3 files (2 shared)	wireshark dissector: show full payload for messages without checksum
+HV-69	2 files (1 shared)	C++ PartitionedConsumerImpl::isConnected: iterate the locked copy of consumers
+HV-70	2 files (2 shared)	Python function context del_counter: call state context delete_key
+HV-71	1 files (1 shared)	Go function instance metrics: use instance id for the instance_id label
+HV-72	2 files (1 shared)	PulsarClientException.getPreviousExceptions: walk the whole cause chain
+HV-73	1 files (0 shared)	ConsumerImpl.clearIncomingMessagesAndGetMessageNumber: release queued messages only once
+HV-74	1 files (0 shared)	KubernetesRuntime.createStatefulSet: return the customized stateful set
+HV-75	1 files (0 shared)	FunctionRuntimeManager: check assignment maps by key in runtime info sanity check
+HV-76	2 files (0 shared)	ManagedCursorImpl.recoverFromLedger: end pending cursor ledger open op stat
+HV-77	1 files (1 shared)	PersistentTopicsBase.internalRemoveRetention: keep global flag of topic policies
+HV-78	1 files (0 shared)	TenantsBase.internalDeleteTenantForcefully: return after failing to issue namespace deletes
+HV-79	1 files (1 shared)	PerformanceTransaction: block on rate limiter so -txnRate actually limits
+HV-80	1 files (0 shared)	SimpleTestProducerSocket: close latch counts a single close event
+HV-81	1 files (0 shared)	PersistentTopic.getInternalStats: set metadata on schema ledger info, not compacted ledger info
+HV-82	2 files (1 shared)	PulsarClientException.setPreviousExceptions: walk the cause chain via e.getCause()
+HV-83	1 files (0 shared)	ManagedCursorImpl.recoverFromLedger: keep cursor properties when cursor ledger is missing
+
+Unassigned files (0):

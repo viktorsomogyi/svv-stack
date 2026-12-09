@@ -1,0 +1,70 @@
+# HV-34: NamespacesBase: reject namespace creation once maxNamespacesPerTenant is reached
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/MaxNamespacesPerTenantLimitTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/MaxNamespacesPerTenantLimitTest.java
+new file mode 100644
+index 0000000..5fefd5e
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/MaxNamespacesPerTenantLimitTest.java
+@@ -0,0 +1,63 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.fail;
++import com.google.common.collect.Sets;
++import org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest;
++import org.apache.pulsar.client.admin.PulsarAdminException;
++import org.apache.pulsar.common.policies.data.ClusterData;
++import org.apache.pulsar.common.policies.data.TenantInfoImpl;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class MaxNamespacesPerTenantLimitTest extends MockedPulsarServiceBaseTest {
++
++    @BeforeMethod
++    @Override
++    protected void setup() throws Exception {
++        conf.setMaxNamespacesPerTenant(2);
++        super.internalSetup();
++        admin.clusters().createCluster("test", ClusterData.builder().serviceUrl(brokerUrl.toString()).build());
++    }
++
++    @AfterMethod(alwaysRun = true)
++    @Override
++    protected void cleanup() throws Exception {
++        super.internalCleanup();
++    }
++
++    @Test
++    public void testNamespaceCreationRejectedWhenLimitReached() throws Exception {
++        TenantInfoImpl tenantInfo = new TenantInfoImpl(Sets.newHashSet("role1"), Sets.newHashSet("test"));
++        admin.tenants().createTenant("testTenant", tenantInfo);
++        admin.namespaces().createNamespace("testTenant/ns1", Sets.newHashSet("test"));
++        admin.namespaces().createNamespace("testTenant/ns2", Sets.newHashSet("test"));
++        try {
++            admin.namespaces().createNamespace("testTenant/ns3", Sets.newHashSet("test"));
++            fail("should not be able to create more namespaces than the limit");
++        } catch (PulsarAdminException e) {
++            assertEquals(e.getStatusCode(), 412);
++        }
++        assertEquals(admin.namespaces().getNamespaces("testTenant").size(), 2);
++    }
++}

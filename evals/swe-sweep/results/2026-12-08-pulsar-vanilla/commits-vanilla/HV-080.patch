@@ -1,0 +1,14 @@
+# HV-80: SimpleTestProducerSocket: close latch counts a single close event
+diff --git a/pulsar-testclient/src/main/java/org/apache/pulsar/proxy/socket/client/SimpleTestProducerSocket.java b/pulsar-testclient/src/main/java/org/apache/pulsar/proxy/socket/client/SimpleTestProducerSocket.java
+index c7df80a..90811fb 100644
+--- a/pulsar-testclient/src/main/java/org/apache/pulsar/proxy/socket/client/SimpleTestProducerSocket.java
++++ b/pulsar-testclient/src/main/java/org/apache/pulsar/proxy/socket/client/SimpleTestProducerSocket.java
+@@ -48,7 +48,7 @@ public class SimpleTestProducerSocket {
+     private static final String CONTEXT = "context";
+ 
+     public SimpleTestProducerSocket() {
+-        this.closeLatch = new CountDownLatch(2);
++        this.closeLatch = new CountDownLatch(1);
+     }
+ 
+     public boolean awaitClose(int duration, TimeUnit unit) throws InterruptedException {

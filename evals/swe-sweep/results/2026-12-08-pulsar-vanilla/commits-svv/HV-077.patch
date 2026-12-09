@@ -1,0 +1,120 @@
+# HV-77: stop function updates from mutating the existing config's input specs
+# Shared with other commits (combined final diff): pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java [HV-56,HV-69,HV-77]
+diff --git a/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java b/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java
+index dfb0b9e..8d2a278 100644
+--- a/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java
++++ b/pulsar-functions/utils/src/main/java/org/apache/pulsar/functions/utils/FunctionConfigUtils.java
+@@ -238,6 +238,12 @@ public class FunctionConfigUtils {
+             }
+             sinkSpecBuilder.setProducerSpec(pbldr.build());
+         }
++        if (functionConfig.getBatchBuilder() != null) {
++            Function.ProducerSpec.Builder builder = sinkSpecBuilder.getProducerSpec() != null
++                    ? sinkSpecBuilder.getProducerSpec().toBuilder()
++                    : Function.ProducerSpec.newBuilder();
++            sinkSpecBuilder.setProducerSpec(builder.setBatchBuilder(functionConfig.getBatchBuilder()).build());
++        }
+         functionDetailsBuilder.setSink(sinkSpecBuilder);
+ 
+         if (functionConfig.getTenant() != null) {
+@@ -364,6 +370,7 @@ public class FunctionConfigUtils {
+             consumerConfig.setRegexPattern(input.getValue().getIsRegexPattern());
+             consumerConfig.setSchemaProperties(input.getValue().getSchemaPropertiesMap());
+             consumerConfig.setPoolMessages(input.getValue().getPoolMessages());
++            consumerConfig.setConsumerProperties(input.getValue().getConsumerPropertiesMap());
+             consumerConfigMap.put(input.getKey(), consumerConfig);
+         }
+         functionConfig.setInputSpecs(consumerConfigMap);
+@@ -872,6 +879,8 @@ public class FunctionConfigUtils {
+ 
+         if (mergedConfig.getInputSpecs() == null) {
+             mergedConfig.setInputSpecs(new HashMap<>());
++        } else {
++            mergedConfig.setInputSpecs(new HashMap<>(mergedConfig.getInputSpecs()));
+         }
+ 
+         if (newConfig.getInputs() != null) {
+@@ -896,12 +905,18 @@ public class FunctionConfigUtils {
+             });
+         }
+         if (newConfig.getCustomSchemaInputs() != null) {
+-            newConfig.getCustomSchemaInputs().forEach((topicName, schemaClassname) -> {
+-                newConfig.getInputSpecs().put(topicName,
+-                        ConsumerConfig.builder()
+-                                .schemaType(schemaClassname)
+-                                .isRegexPattern(false)
+-                                .build());
++            newConfig.getCustomSchemaInputs().forEach((topicName, conf) -> {
++                try {
++                    ConsumerConfig consumerConfig = OBJECT_MAPPER.readValue(conf, ConsumerConfig.class);
++                    newConfig.getInputSpecs().put(topicName, ConsumerConfig.builder()
++                            .schemaType(consumerConfig.getSchemaType())
++                            .schemaProperties(consumerConfig.getSchemaProperties())
++                            .consumerProperties(consumerConfig.getConsumerProperties())
++                            .isRegexPattern(false)
++                            .build());
++                } catch (JsonProcessingException e) {
++                    throw new IllegalArgumentException(String.format("Incorrect custom schema inputs,Topic %s ", topicName));
++                }
+             });
+         }
+         if (!newConfig.getInputSpecs().isEmpty()) {
+diff --git a/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsValidateUpdateIsolationTest.java b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsValidateUpdateIsolationTest.java
+new file mode 100644
+index 0000000..ef84ffd
+--- /dev/null
++++ b/pulsar-functions/utils/src/test/java/org/apache/pulsar/functions/utils/FunctionConfigUtilsValidateUpdateIsolationTest.java
+@@ -0,0 +1,53 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.utils;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertNotEquals;
++import java.util.HashMap;
++import java.util.Map;
++import org.apache.pulsar.common.functions.ConsumerConfig;
++import org.apache.pulsar.common.functions.FunctionConfig;
++import org.testng.annotations.Test;
++
++public class FunctionConfigUtilsValidateUpdateIsolationTest {
++
++    private static FunctionConfig configWithReceiverQueueSize(int receiverQueueSize) {
++        Map<String, ConsumerConfig> inputSpecs = new HashMap<>();
++        inputSpecs.put("in", ConsumerConfig.builder().receiverQueueSize(receiverQueueSize).build());
++        FunctionConfig config = new FunctionConfig();
++        config.setTenant("public");
++        config.setNamespace("default");
++        config.setName("fn");
++        config.setInputSpecs(inputSpecs);
++        return config;
++    }
++
++    @Test
++    public void testValidateUpdateDoesNotMutateExistingInputSpecs() {
++        FunctionConfig existing = configWithReceiverQueueSize(10);
++        FunctionConfig newConfig = configWithReceiverQueueSize(99);
++
++        FunctionConfig merged = FunctionConfigUtils.validateUpdate(existing, newConfig);
++
++        assertEquals(existing.getInputSpecs().get("in").getReceiverQueueSize(), Integer.valueOf(10));
++        assertEquals(merged.getInputSpecs().get("in").getReceiverQueueSize(), Integer.valueOf(99));
++        assertNotEquals(merged, existing);
++    }
++}

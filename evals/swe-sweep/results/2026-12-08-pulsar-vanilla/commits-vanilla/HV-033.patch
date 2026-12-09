@@ -1,0 +1,131 @@
+# HV-33: PersistentTopicsBase: read global/local policies consistently when setting maxUnackedMessagesOnConsumer
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java [HV-33,HV-37,HV-38,HV-77]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java
+index 9c553f2..877e273 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/PersistentTopicsBase.java
+@@ -974,7 +974,7 @@ public class PersistentTopicsBase extends AdminResource {
+                     "maxUnackedNum must be 0 or more");
+         }
+ 
+-        return getTopicPoliciesAsyncWithRetry(topicName)
++        return getTopicPoliciesAsyncWithRetry(topicName, isGlobal)
+             .thenCompose(op -> {
+                 TopicPolicies topicPolicies = op.orElseGet(TopicPolicies::new);
+                 topicPolicies.setMaxUnackedMessagesOnConsumer(maxUnackedNum);
+@@ -1835,7 +1835,7 @@ public class PersistentTopicsBase extends AdminResource {
+             future = CompletableFuture.completedFuture(null);
+         }
+         future.thenCompose(__ -> validateTopicOwnershipAsync(topicName, authoritative))
+-                .thenCompose(__ -> validateTopicOperationAsync(topicName, TopicOperation.SKIP))
++                .thenCompose(__ -> validateTopicOperationAsync(topicName, TopicOperation.SKIP, subName))
+                 .thenCompose(__ -> getPartitionedTopicMetadataAsync(topicName, authoritative, false)
+                      .thenCompose(partitionMetadata -> {
+                          if (partitionMetadata.partitions > 0) {
+@@ -2205,7 +2205,7 @@ public class PersistentTopicsBase extends AdminResource {
+                             try {
+                                 pulsar().getAdminClient().topics()
+                                         .createSubscriptionAsync(topicNamePartition.toString(),
+-                                                subscriptionName, targetMessageId, false, properties)
++                                                subscriptionName, targetMessageId, replicated, properties)
+                                         .handle((r, ex) -> {
+                                             if (ex != null) {
+                                                 // fail the operation on unknown exception or
+@@ -3248,6 +3248,7 @@ public class PersistentTopicsBase extends AdminResource {
+                         return CompletableFuture.completedFuture(null);
+                     }
+                     op.get().setRetentionPolicies(null);
++                    op.get().setIsGlobal(isGlobal);
+                     return pulsar().getTopicPoliciesService().updateTopicPoliciesAsync(topicName, op.get());
+                 });
+     }
+diff --git a/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesGlobalMaxUnackedTest.java b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesGlobalMaxUnackedTest.java
+new file mode 100644
+index 0000000..387ba50
+--- /dev/null
++++ b/pulsar-broker/src/test/java/org/apache/pulsar/broker/admin/TopicPoliciesGlobalMaxUnackedTest.java
+@@ -0,0 +1,84 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.broker.admin;
++
++import static org.testng.Assert.assertEquals;
++import static org.testng.Assert.assertNotNull;
++import static org.testng.Assert.assertNull;
++import com.google.common.collect.Sets;
++import java.util.UUID;
++import org.apache.pulsar.broker.auth.MockedPulsarServiceBaseTest;
++import org.apache.pulsar.broker.service.SystemTopicBasedTopicPoliciesService;
++import org.apache.pulsar.common.naming.TopicName;
++import org.apache.pulsar.common.policies.data.ClusterData;
++import org.apache.pulsar.common.policies.data.RetentionPolicies;
++import org.apache.pulsar.common.policies.data.TenantInfoImpl;
++import org.apache.pulsar.common.policies.data.TopicPolicies;
++import org.awaitility.Awaitility;
++import org.testng.annotations.AfterMethod;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++@Test(groups = "broker-admin")
++public class TopicPoliciesGlobalMaxUnackedTest extends MockedPulsarServiceBaseTest {
++
++    private final String myNamespace = "my-tenant/my-namespace";
++
++    @BeforeMethod
++    @Override
++    protected void setup() throws Exception {
++        this.conf.setSystemTopicEnabled(true);
++        this.conf.setTopicLevelPoliciesEnabled(true);
++        this.conf.setDefaultNumberOfNamespaceBundles(1);
++        super.internalSetup();
++        admin.clusters().createCluster("test", ClusterData.builder().serviceUrl(pulsar.getWebServiceAddress()).build());
++        TenantInfoImpl tenantInfo = new TenantInfoImpl(Sets.newHashSet("role1", "role2"), Sets.newHashSet("test"));
++        admin.tenants().createTenant("my-tenant", tenantInfo);
++        admin.namespaces().createNamespace(myNamespace, Sets.newHashSet("test"));
++    }
++
++    @AfterMethod(alwaysRun = true)
++    @Override
++    public void cleanup() throws Exception {
++        super.internalCleanup();
++    }
++
++    @Test
++    public void testGlobalMaxUnackedOnConsumerDoesNotCopyLocalPolicies() throws Exception {
++        final String topic = "persistent://" + myNamespace + "/topic-" + UUID.randomUUID();
++        pulsarClient.newProducer().topic(topic).create().close();
++        SystemTopicBasedTopicPoliciesService topicPoliciesService =
++                (SystemTopicBasedTopicPoliciesService) pulsar.getTopicPoliciesService();
++
++        admin.topicPolicies().setRetention(topic, new RetentionPolicies(10, 20));
++        Awaitility.await().untilAsserted(() ->
++                assertNotNull(topicPoliciesService.getTopicPolicies(TopicName.get(topic))));
++
++        admin.topicPolicies(true).setMaxUnackedMessagesOnConsumer(topic, 5);
++        Awaitility.await().untilAsserted(() ->
++                assertNotNull(topicPoliciesService.getTopicPolicies(TopicName.get(topic), true)));
++        TopicPolicies global = topicPoliciesService.getTopicPolicies(TopicName.get(topic), true);
++        assertEquals(global.getMaxUnackedMessagesOnConsumer().intValue(), 5);
++        assertNull(global.getRetentionPolicies());
++
++        TopicPolicies local = topicPoliciesService.getTopicPolicies(TopicName.get(topic));
++        assertEquals(local.getRetentionPolicies().getRetentionTimeInMinutes(), 10);
++        assertNull(local.getMaxUnackedMessagesOnConsumer());
++    }
++}

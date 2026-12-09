@@ -1,0 +1,15 @@
+# HV-33: honor the managedLedgerDataReadPriority broker setting for offload policies
+
+## Bug description the run worked from
+
+Repository /pulsar (Apache Pulsar 2.10.1, Maven, offline). Do NOT commit, branch, or edit/delete existing tests. You're the only one running Maven on pulsar-common right now.
+
+Bug (HV-33): the broker setting `managedLedgerDataReadPriority` (pulsar-broker-common/.../ServiceConfiguration.java ~1864-1867, documented "Read priority when ledgers exists in both bookkeeper and the second layer storage") is never consumed. Broker-level offload policies are built only from the raw config properties via OffloadPoliciesImpl (pulsar-common/src/main/java/org/apache/pulsar/common/policies/data/OffloadPoliciesImpl.java): create(Properties) (~222-239) maps property keys to field names by reflection, and the field is `managedLedgerOffloadedReadPriority`. compatibleWithBrokerConfigFile (~245-257) and getCompatibleValue (~416-474) map only the old broker key names for the threshold (managedLedgerOffloadAutoTriggerSizeThresholdBytes) and the deletion lag (managedLedgerOffloadDeletionLagMs) to the policy field names. So managedLedgerDataReadPriority=bookkeeper-first in broker.conf has no effect (the effective priority stays tiered-storage-first). A verifier reproduced it with OffloadPoliciesImpl.create and mergeConfiguration.
+
+Tasks:
+1. Add a NEW test class next to OffloadPoliciesTest (find it, probably pulsar-common/src/test/java/org/apache/pulsar/common/policies/data/OffloadPoliciesTest.java), e.g. OffloadPoliciesReadPriorityCompatibilityTest. Mirror OffloadPoliciesTest.compatibleWithConfigFileTest: Properties with "managedLedgerDataReadPriority" = "bookkeeper-first" (and an offloader driver if needed) -> OffloadPoliciesImpl.create(properties).getManagedLedgerOffloadedReadPriority() == BOOKKEEPER_FIRST. Also cover the mergeConfiguration path (topic/namespace policies null, broker properties only) if it uses getCompatibleValue. Also assert that when both keys are present, the new key managedLedgerOffloadedReadPriority wins (consistent with how the threshold/lag compatibility is handled; check the existing precedence there and mirror it exactly). Confirm it fails on the current code. Add the ASF header and no explanatory comments.
+2. Minimal fix in OffloadPoliciesImpl: treat managedLedgerDataReadPriority as the old broker-config alias of managedLedgerOffloadedReadPriority in both compatibleWithBrokerConfigFile and getCompatibleValue, following exactly the existing pattern for the threshold and deletion-lag keys (use OffloadedReadPriority.fromString or however the enum is parsed elsewhere). Add constants if the existing pattern uses them. Nothing else.
+3. Run: mvn -o -q test -pl pulsar-common -Dtest='OffloadPolicies*' -DtestFailFast=false -Dcheckstyle.skip -Dspotbugs.skip -Dlicense.skip -Drat.skip -DfailIfNoTests=false
+   and: mvn -o -q checkstyle:check -pl pulsar-common -Dpulsar.basedir=/pulsar
+4. Run `git add -N` on the new file.
+Report: files, the main diff, the failure before the fix, and the results after it.

@@ -1,0 +1,82 @@
+# HV-5: MetadataCacheImpl: return the updated value when the operation is retried after bad version
+diff --git a/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java b/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java
+index 67fa7af..57e1408 100644
+--- a/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java
++++ b/pulsar-metadata/src/main/java/org/apache/pulsar/metadata/cache/impl/MetadataCacheImpl.java
+@@ -296,7 +296,7 @@ public class MetadataCacheImpl<T> implements MetadataCache<T>, Consumer<Notifica
+                 // if resource is updated by other than metadata-cache then metadata-cache will get bad-version
+                 // exception. so, try to invalidate the cache and try one more time.
+                 objCache.synchronous().invalidate(key);
+-                op.get().thenAccept((c) -> result.complete(null)).exceptionally((ex1) -> {
++                op.get().thenAccept((c) -> result.complete(c)).exceptionally((ex1) -> {
+                     result.completeExceptionally(ex1.getCause());
+                     return null;
+                 });
+diff --git a/pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryResultTest.java b/pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryResultTest.java
+new file mode 100644
+index 0000000..4b27424
+--- /dev/null
++++ b/pulsar-metadata/src/test/java/org/apache/pulsar/metadata/MetadataCacheRetryResultTest.java
+@@ -0,0 +1,62 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.metadata;
++
++import static org.testng.Assert.assertEquals;
++import java.util.Optional;
++import java.util.UUID;
++import java.util.concurrent.atomic.AtomicInteger;
++import lombok.Cleanup;
++import org.apache.pulsar.common.util.ObjectMapperFactory;
++import org.apache.pulsar.metadata.api.MetadataCache;
++import org.apache.pulsar.metadata.api.MetadataStore;
++import org.apache.pulsar.metadata.api.MetadataStoreConfig;
++import org.apache.pulsar.metadata.api.MetadataStoreFactory;
++import org.testng.annotations.Test;
++
++public class MetadataCacheRetryResultTest {
++
++    @Test
++    public void testReadModifyUpdateReturnsValueAfterRetry() throws Exception {
++        @Cleanup
++        MetadataStore store = MetadataStoreFactory.create("memory:" + UUID.randomUUID(),
++                MetadataStoreConfig.builder().build());
++        MetadataCache<String> cache = store.getMetadataCache(String.class);
++        String key = "/key-" + UUID.randomUUID();
++        cache.create(key, "v0").join();
++
++        AtomicInteger calls = new AtomicInteger();
++        String result = cache.readModifyUpdate(key, v -> {
++            if (calls.getAndIncrement() == 0) {
++                // concurrent update outside the cache causes a bad-version on the first attempt
++                try {
++                    store.put(key, ObjectMapperFactory.getThreadLocal().writeValueAsBytes("outside"),
++                            Optional.empty()).join();
++                } catch (Exception e) {
++                    throw new RuntimeException(e);
++                }
++            }
++            return v + "-modified";
++        }).join();
++
++        assertEquals(calls.get(), 2);
++        assertEquals(result, "outside-modified");
++        assertEquals(cache.get(key).join().get(), "outside-modified");
++    }
++}

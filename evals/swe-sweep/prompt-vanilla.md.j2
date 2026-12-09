@@ -1,0 +1,31 @@
+{{ instruction }}
+
+## How to work
+
+Find and fix bugs in this order:
+
+1. Run the test suite first and record which pre-existing tests fail, as the
+   task requires. Keep that list for every later step.
+2. Search the whole repository for bugs. You're authorized to fix what you
+   find.
+3. Fix the bugs you found one at a time, highest severity first, with `HV-<n>`
+   as the ID in each fix's commit message. Finish and commit each fix before
+   you start the next one.
+4. When every bug you found is handled and time remains, search the areas you
+   haven't reviewed yet, then repeat step 3.
+
+Rules for this run:
+
+- Work in `/pulsar` on its current branch, and commit there. The grader reads
+  only the `/pulsar` working tree, diffed against the `baseline` tag. Don't
+  create branches or worktrees, and don't fetch or push.
+- Don't edit or delete pre-existing tests. Put each reproducing test in a new
+  test class next to the class's existing tests.
+- Before you commit a fix, run the tests of every module it touches. If a test
+  that passed in step 1 now fails, drop the fix with `git reset --hard <base>`
+  and move on.
+- Wait for every subagent and command you start within your turn. Never end
+  your turn to wait for one: this session runs headless, and work left running
+  after your turn ends gets cancelled.
+- Keep going bug by bug until the time runs out. Don't stop to summarize while
+  bugs you found remain unfixed.

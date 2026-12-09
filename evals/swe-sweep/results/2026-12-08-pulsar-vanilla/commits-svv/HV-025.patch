@@ -1,0 +1,160 @@
+# HV-25: fix NPEs with thread-local publish producers in ContextImpl
+diff --git a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/ContextImpl.java b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/ContextImpl.java
+index 35fffc6..80c25a2 100644
+--- a/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/ContextImpl.java
++++ b/pulsar-functions/instance/src/main/java/org/apache/pulsar/functions/instance/ContextImpl.java
+@@ -165,7 +165,7 @@ class ContextImpl implements Context, SinkContext, SourceContext, AutoCloseable
+             useThreadLocalProducers = producerSpec.getUseThreadLocalProducers();
+         }
+         if (useThreadLocalProducers) {
+-            tlPublishProducers = new ThreadLocal<>();
++            tlPublishProducers = ThreadLocal.withInitial(HashMap::new);
+         } else {
+             publishProducers = new ConcurrentHashMap<>();
+         }
+@@ -512,12 +512,7 @@ class ContextImpl implements Context, SinkContext, SourceContext, AutoCloseable
+     private <O> Producer<O> getProducer(String topicName, Schema<O> schema) throws PulsarClientException {
+         Producer<O> producer;
+         if (tlPublishProducers != null) {
+-            Map<String, Producer<?>> producerMap = tlPublishProducers.get();
+-            if (producerMap == null) {
+-                producerMap = new HashMap<>();
+-                tlPublishProducers.set(producerMap);
+-            }
+-            producer = (Producer<O>) producerMap.get(topicName);
++            producer = (Producer<O>) tlPublishProducers.get().get(topicName);
+         } else {
+             producer = (Producer<O>) publishProducers.get(topicName);
+         }
+@@ -547,6 +542,7 @@ class ContextImpl implements Context, SinkContext, SourceContext, AutoCloseable
+ 
+             if (tlPublishProducers != null) {
+                 tlPublishProducers.get().put(topicName, newProducer);
++                producer = newProducer;
+             } else {
+                 Producer<O> existingProducer = (Producer<O>) publishProducers.putIfAbsent(topicName, newProducer);
+ 
+diff --git a/pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/ContextImplThreadLocalProducerTest.java b/pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/ContextImplThreadLocalProducerTest.java
+new file mode 100644
+index 0000000..d967538
+--- /dev/null
++++ b/pulsar-functions/instance/src/test/java/org/apache/pulsar/functions/instance/ContextImplThreadLocalProducerTest.java
+@@ -0,0 +1,118 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.pulsar.functions.instance;
++
++import static org.mockito.ArgumentMatchers.any;
++import static org.mockito.ArgumentMatchers.anyString;
++import static org.mockito.Mockito.doReturn;
++import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.spy;
++import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.when;
++import static org.testng.Assert.assertNotNull;
++import java.util.Optional;
++import java.util.concurrent.CompletableFuture;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import org.apache.pulsar.client.admin.PulsarAdmin;
++import org.apache.pulsar.client.api.ClientBuilder;
++import org.apache.pulsar.client.api.Producer;
++import org.apache.pulsar.client.api.PulsarClientException;
++import org.apache.pulsar.client.api.Schema;
++import org.apache.pulsar.client.api.TypedMessageBuilder;
++import org.apache.pulsar.client.impl.ProducerBase;
++import org.apache.pulsar.client.impl.ProducerBuilderImpl;
++import org.apache.pulsar.client.impl.PulsarClientImpl;
++import org.apache.pulsar.client.impl.TypedMessageBuilderImpl;
++import org.apache.pulsar.client.impl.conf.ProducerConfigurationData;
++import org.apache.pulsar.functions.api.Record;
++import org.apache.pulsar.functions.instance.state.InstanceStateManager;
++import org.apache.pulsar.functions.instance.stats.FunctionCollectorRegistry;
++import org.apache.pulsar.functions.proto.Function.FunctionDetails;
++import org.apache.pulsar.functions.proto.Function.ProducerSpec;
++import org.apache.pulsar.functions.proto.Function.SinkSpec;
++import org.apache.pulsar.functions.secretsprovider.EnvironmentBasedSecretsProvider;
++import org.slf4j.Logger;
++import org.testng.annotations.BeforeMethod;
++import org.testng.annotations.Test;
++
++public class ContextImplThreadLocalProducerTest {
++
++    private PulsarAdmin pulsarAdmin;
++    private ContextImpl context;
++    private Producer producer;
++
++    @BeforeMethod(alwaysRun = true)
++    public void setup() throws PulsarClientException {
++        InstanceConfig config = new InstanceConfig();
++        config.setExposePulsarAdminClientEnabled(true);
++        FunctionDetails functionDetails = FunctionDetails.newBuilder()
++                .setUserConfig("")
++                .setSink(SinkSpec.newBuilder()
++                        .setProducerSpec(ProducerSpec.newBuilder().setUseThreadLocalProducers(true)))
++                .build();
++        config.setFunctionDetails(functionDetails);
++        pulsarAdmin = mock(PulsarAdmin.class);
++
++        producer = mock(Producer.class);
++        PulsarClientImpl client = mock(PulsarClientImpl.class);
++        when(client.newProducer()).thenReturn(new ProducerBuilderImpl(client, Schema.BYTES));
++        when(client.createProducerAsync(any(ProducerConfigurationData.class), any(), any()))
++                .thenReturn(CompletableFuture.completedFuture(producer));
++        when(client.getSchema(anyString())).thenReturn(CompletableFuture.completedFuture(Optional.empty()));
++        when(producer.closeAsync()).thenReturn(CompletableFuture.completedFuture(null));
++
++        ClientBuilder clientBuilder = mock(ClientBuilder.class);
++        when(clientBuilder.build()).thenReturn(client);
++
++        TypedMessageBuilder messageBuilder = spy(new TypedMessageBuilderImpl(mock(ProducerBase.class), Schema.STRING));
++        doReturn(new CompletableFuture<>()).when(messageBuilder).sendAsync();
++        when(producer.newMessage()).thenReturn(messageBuilder);
++        when(producer.newMessage(any(Schema.class))).thenReturn(messageBuilder);
++        context = new ContextImpl(
++                config,
++                mock(Logger.class),
++                client,
++                new EnvironmentBasedSecretsProvider(), FunctionCollectorRegistry.getDefaultImplementation(),
++                new String[0], FunctionDetails.ComponentType.FUNCTION, null, new InstanceStateManager(),
++                pulsarAdmin, clientBuilder);
++        context.setCurrentMessageContext((Record<String>) () -> null);
++    }
++
++    @Test
++    public void testFirstNewOutputMessageUsesCreatedProducer() throws Exception {
++        TypedMessageBuilder<String> builder = context.newOutputMessage("sometopic", Schema.STRING);
++        assertNotNull(builder);
++        verify(producer).newMessage(Schema.STRING);
++        builder.value("Hello").sendAsync();
++    }
++
++    @Test
++    public void testCloseOnThreadThatNeverPublished() throws Exception {
++        ExecutorService executor = Executors.newSingleThreadExecutor();
++        try {
++            executor.submit(() -> context.newOutputMessage("sometopic", Schema.STRING).value("Hello").sendAsync())
++                    .get();
++        } finally {
++            executor.shutdownNow();
++        }
++        context.close();
++        verify(pulsarAdmin).close();
++    }
++}

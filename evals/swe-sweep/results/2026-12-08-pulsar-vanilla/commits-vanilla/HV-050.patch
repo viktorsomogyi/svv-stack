@@ -1,0 +1,62 @@
+# HV-50: NamespacesBase.internalRevokePermissionsOnSubscription: wait for revoke to complete
+# Shared with other commits (combined final diff): pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java [HV-35,HV-50]
+diff --git a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java
+index 4f589a5..6c4f165 100644
+--- a/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java
++++ b/pulsar-broker/src/main/java/org/apache/pulsar/broker/admin/impl/NamespacesBase.java
+@@ -140,7 +140,7 @@ public abstract class NamespacesBase extends AdminResource {
+             // no distributed locks are added here.In a concurrent scenario, the threshold will be exceeded.
+             if (maxNamespacesPerTenant > 0) {
+                 List<String> namespaces = tenantResources().getListOfNamespaces(namespaceName.getTenant());
+-                if (namespaces != null && namespaces.size() > maxNamespacesPerTenant) {
++                if (namespaces != null && namespaces.size() >= maxNamespacesPerTenant) {
+                     throw new RestException(Status.PRECONDITION_FAILED,
+                             "Exceed the maximum number of namespace in tenant :" + namespaceName.getTenant());
+                 }
+@@ -744,12 +744,32 @@ public abstract class NamespacesBase extends AdminResource {
+         checkNotNull(subscriptionName, "SubscriptionName should not be null");
+         checkNotNull(role, "Role should not be null");
+ 
+-        AuthorizationService authService = pulsar().getBrokerService().getAuthorizationService();
+-        if (null != authService) {
+-            authService.revokeSubscriptionPermissionAsync(namespaceName, subscriptionName, role,
+-                    null/* additional auth-data json */);
+-        } else {
+-            throw new RestException(Status.NOT_IMPLEMENTED, "Authorization is not enabled");
++        try {
++            AuthorizationService authService = pulsar().getBrokerService().getAuthorizationService();
++            if (null != authService) {
++                authService.revokeSubscriptionPermissionAsync(namespaceName, subscriptionName, role,
++                        null/* additional auth-data json */).get();
++            } else {
++                throw new RestException(Status.NOT_IMPLEMENTED, "Authorization is not enabled");
++            }
++        } catch (InterruptedException e) {
++            log.error("[{}] Failed to revoke permissions on subscription {} for namespace {}", clientAppId(),
++                    subscriptionName, namespaceName, e);
++            throw new RestException(e);
++        } catch (ExecutionException e) {
++            if (e.getCause() instanceof IllegalArgumentException) {
++                log.warn("[{}] Failed to revoke permissions for namespace {}: does not exist", clientAppId(),
++                        namespaceName);
++                throw new RestException(Status.NOT_FOUND, "Namespace does not exist");
++            } else if (e.getCause() instanceof IllegalStateException) {
++                log.warn("[{}] Failed to revoke permissions for namespace {}: concurrent modification",
++                        clientAppId(), namespaceName);
++                throw new RestException(Status.CONFLICT, "Concurrent modification");
++            } else {
++                log.error("[{}] Failed to revoke permissions on subscription {} for namespace {}", clientAppId(),
++                        subscriptionName, namespaceName, e);
++                throw new RestException(e.getCause());
++            }
+         }
+     }
+ 
+@@ -1136,6 +1156,7 @@ public abstract class NamespacesBase extends AdminResource {
+             asyncResponse.resume(new RestException(Status.PRECONDITION_FAILED,
+                     "Unsupported namespace bundle split algorithm, supported algorithms are "
+                             + supportedNamespaceBundleSplitAlgorithms));
++            return;
+         }
+ 
+         NamespaceBundle nsBundle;

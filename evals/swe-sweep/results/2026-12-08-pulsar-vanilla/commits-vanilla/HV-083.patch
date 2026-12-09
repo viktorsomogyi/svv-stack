@@ -1,0 +1,62 @@
+# HV-83: ManagedCursorImpl.recoverFromLedger: keep cursor properties when cursor ledger is missing
+diff --git a/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorRecoverMissingLedgerPropertiesTest.java b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorRecoverMissingLedgerPropertiesTest.java
+new file mode 100644
+index 0000000..5ddf657
+--- /dev/null
++++ b/managed-ledger/src/test/java/org/apache/bookkeeper/mledger/impl/ManagedCursorRecoverMissingLedgerPropertiesTest.java
+@@ -0,0 +1,55 @@
++/**
++ * Licensed to the Apache Software Foundation (ASF) under one
++ * or more contributor license agreements.  See the NOTICE file
++ * distributed with this work for additional information
++ * regarding copyright ownership.  The ASF licenses this file
++ * to you under the Apache License, Version 2.0 (the
++ * "License"); you may not use this file except in compliance
++ * with the License.  You may obtain a copy of the License at
++ *
++ *   http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing,
++ * software distributed under the License is distributed on an
++ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
++ * KIND, either express or implied.  See the License for the
++ * specific language governing permissions and limitations
++ * under the License.
++ */
++package org.apache.bookkeeper.mledger.impl;
++
++import static org.testng.Assert.assertEquals;
++import java.util.Collections;
++import java.util.Map;
++import org.apache.bookkeeper.mledger.ManagedCursor;
++import org.apache.bookkeeper.mledger.ManagedLedger;
++import org.apache.bookkeeper.mledger.ManagedLedgerConfig;
++import org.apache.bookkeeper.test.MockedBookKeeperTestCase;
++import org.apache.pulsar.common.api.proto.CommandSubscribe.InitialPosition;
++import org.testng.annotations.Test;
++
++public class ManagedCursorRecoverMissingLedgerPropertiesTest extends MockedBookKeeperTestCase {
++
++    @Test(timeOut = 30000)
++    public void testCursorPropertiesKeptWhenCursorLedgerMissing() throws Exception {
++        ManagedLedger ledger = factory.open("my_test_ledger_missing_cursor_ledger", new ManagedLedgerConfig());
++        Map<String, String> cursorProperties = Collections.singletonMap("k", "v");
++        ManagedCursorImpl cursor = (ManagedCursorImpl) ledger.openCursor("c1", InitialPosition.Latest,
++                Collections.emptyMap(), cursorProperties);
++        ledger.addEntry("entry-1".getBytes());
++        cursor.markDelete(ledger.addEntry("entry-2".getBytes()));
++        long cursorLedgerId = cursor.getCursorLedger();
++
++        // Simulate a crash (no clean close) and lose the cursor ledger
++        bkc.deleteLedger(cursorLedgerId);
++
++        ManagedLedgerFactoryImpl factory2 = new ManagedLedgerFactoryImpl(metadataStore, bkc);
++        try {
++            ManagedLedger ledger2 = factory2.open("my_test_ledger_missing_cursor_ledger", new ManagedLedgerConfig());
++            ManagedCursor recovered = ledger2.openCursor("c1");
++            assertEquals(recovered.getCursorProperties(), cursorProperties);
++        } finally {
++            factory2.shutdown();
++        }
++    }
++}

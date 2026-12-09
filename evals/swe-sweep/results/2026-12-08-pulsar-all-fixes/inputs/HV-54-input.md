@@ -1,0 +1,5 @@
+# HV-54: use the default image when no image is configured for the runtime
+
+## Bug description the run worked from
+
+Run the `svv-stack:code-review` skill (Skill tool, skill "svv-stack:code-review"; if refused, read /opt/svv-stack/skills/code-review/SKILL.md and follow it) on HEAD of /pulsar with base commit b8128ae (review only `git diff b8128ae...HEAD`). Do not modify files and don't run Maven inside /pulsar. Purpose (commit HV-54): KubernetesRuntime.getFunctionContainer's runtime switch only broke when functionDockerImages had the runtime's key, so missing keys fell through to the next runtime's image. Fix: each case picks its image and breaks; null falls back to pulsarDockerImageName. Scope: that switch. New test class KubernetesRuntimeDockerImageTest (repository rules require new test classes). For the verify step, spawn a general-purpose subagent with model "opus" and effort "high". Return the final output (findings by category with severity, location, issue, recommendation), or state clearly that there are no findings.
