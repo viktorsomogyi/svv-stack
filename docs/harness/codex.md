@@ -7,24 +7,64 @@ tables.
 
 | Verb | Codex |
 | --- | --- |
-| Spawn a subagent on role `<role>` | If the session offers a subagent tool, use it with the role's model. Otherwise run `codex exec -m <model-id> -c model_reasoning_effort=<effort> "<brief>"` in the background and read its final message. |
-| Spawn the `<name>` agent | Same as a role subagent, on `<role>` when the skill names one and on the agent's role otherwise. Put the body of `<svv-stack>/agents/<name>.md` at the top of the brief. |
+| Spawn a subagent on role `<role>` | `spawn_agent` with `agent_type: "svv-stack-<role>"`, `fork_turns: "none"`, a `task_name`, and the brief as `message`. Its final answer arrives when it finishes. |
+| Spawn a subagent on role `<role>`, one step higher or lower | See the stepped spawn in the Models section. |
+| Spawn the `<name>` agent | `spawn_agent` with `agent_type: "svv-stack-<name>"` and `fork_turns: "none"`. That agent already holds the body of `<svv-stack>/agents/<name>.md` and its role's model. |
+| Spawn the `<name>` agent on role `<role>` | `spawn_agent` with `agent_type: "svv-stack-<role>"` and `fork_turns: "none"`. Put the body of `<svv-stack>/agents/<name>.md` at the top of the brief. |
 | Run the `<name>` skill | Read `<svv-stack>/skills/<name>/SKILL.md` and follow it. |
 | Ask the user | Ask in plain text and wait. |
 | Keep a todo list | The plan tool, if offered. Otherwise keep the list in your reply. |
 
+Always pass `fork_turns: "none"`. The default, `all`, hands the subagent this
+whole conversation, and svv-stack's subagents start fresh from their brief.
+
+If the session offers no `spawn_agent` tool, run
+`codex exec -m <model-id> -c model_reasoning_effort=<effort> "<brief>"` in the
+background and read its final message. Put the agent's body at the top of the
+brief if the verb names one.
+
 ## Models
 
-Codex sends every model ID to the provider in `~/.codex/config.toml`. Any model ID
-that provider serves works as-is. For an
-`inherit` value, omit `-m` and `-c model_reasoning_effort`.
+The installer's `sync-agents` command writes one agent role per svv-stack role
+and one per svv-stack agent to `~/.codex/agents/`, or to `$CODEX_HOME/agents/`
+if that variable is set, from the models file:
+
+- `svv-stack-<role>.toml` for each role in [`models.md`](../models.md).
+- `svv-stack-<name>.toml` for each agent in `<svv-stack>/agents/`, on the model
+  of its `role`.
+
+Each file sets `model` and `model_reasoning_effort` from the role's value.
+Codex sends every model ID to the provider in `~/.codex/config.toml`, so any ID
+that provider serves works, even one that `spawn_agent` doesn't list as an
+override. For an `inherit` value, the file sets neither, and the agent runs on
+the session model.
+
+The `install` and `setup` steps run `sync-agents`. If `spawn_agent` rejects an
+`svv-stack-` agent type, tell the user once to run
+`npx @viktorsomogyi/svv-stack sync-agents` and start a new session. For this
+session, pass the role's model as `model` and its effort as `reasoning_effort`
+if `spawn_agent` lists the model. Otherwise use the `codex exec` fallback.
+
+An agent role fixes its model and effort. For a spawn one step higher or lower,
+call `spawn_agent` without `agent_type`, with the role's model as `model` and
+the stepped effort as `reasoning_effort`, if `spawn_agent` lists that model.
+Otherwise use the `codex exec` fallback with the stepped effort. Put the
+agent's body at the top of the brief if the verb names one. A headless run
+doesn't share this session's permissions, so keep it to read-only work unless
+the user approved edits.
 
 ## setup
 
-Treat the `model` value in `~/.codex/config.toml` as `listed`. Codex has no
-local command that lists other models, so ask the user to paste any other ID
-and mark it `unverified`. Offer the probe in the setup skill to check it. Don't
+Treat the `model` value in `~/.codex/config.toml` and the models that
+`spawn_agent` lists as overrides as `listed`. Codex has no local command that
+lists the provider's other models, so ask the user to paste any other ID and
+mark it `unverified`. Offer the probe in the setup skill to check it. Don't
 read the provider's credentials.
+
+The new models file takes effect in new sessions, after `sync-agents`
+regenerates the agents. Codex loads agent roles when a session starts, so probe
+a role headless instead of through its agent role:
+`codex exec -m <model-id> -c model_reasoning_effort=<effort> "Reply with the word ok."`.
 
 ## Paths
 
@@ -32,3 +72,4 @@ read the provider's credentials.
 | --- | --- |
 | Always-applied instructions | `AGENTS.md`, and `~/.codex/AGENTS.md` for user-wide instructions. |
 | Skills | `~/.agents/skills/` for the user, and `.agents/skills/` in a repository. |
+| Agents | `~/.codex/agents/`, or `$CODEX_HOME/agents/`. svv-stack generates its agents there. |

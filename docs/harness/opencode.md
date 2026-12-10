@@ -12,8 +12,10 @@ path. Where a skill says `svv-stack:<name>`, the installed skill is
 
 | Verb | opencode |
 | --- | --- |
-| Spawn a subagent on role `<role>` | `subagent` with the agent ID from the Models section, a short `description`, and a complete `prompt`. The call returns at once, and the result arrives later as a `<subagent>` message. |
-| Spawn the `<name>` agent | Same as a role subagent, on `<role>` when the skill names one and on the agent's role otherwise. Put the body of `<svv-stack>/agents/<name>.md` at the top of the prompt. |
+| Spawn a subagent on role `<role>` | `subagent` with `agent: "svv-stack-<role>"`, a short `description`, and a complete `prompt`. The call returns at once, and the result arrives later as a `<subagent>` message. |
+| Spawn a subagent on role `<role>`, one step higher or lower | See the stepped spawn in the Models section. |
+| Spawn the `<name>` agent | `subagent` with `agent: "svv-stack-<name>"`. That agent already holds the body of `<svv-stack>/agents/<name>.md` and its role's model. |
+| Spawn the `<name>` agent on role `<role>` | `subagent` with `agent: "svv-stack-<role>"`. Put the body of `<svv-stack>/agents/<name>.md` at the top of the prompt. |
 | Run the `<name>` skill | `skill` with ID `svv-stack-<name>`. If the tool refuses it, read `<svv-stack>/skills/<name>/SKILL.md` and follow it. |
 | Ask the user | `question`. |
 | Keep a todo list | Keep the list in your reply and update it at each step. |
@@ -21,24 +23,36 @@ path. Where a skill says `svv-stack:<name>`, the installed skill is
 ## Models
 
 The `subagent` tool takes no model field. A subagent's model comes from its
-agent definition. Resolve a role in this order:
+agent definition. The installer's `sync-agents` command writes one agent per
+role and one per svv-stack agent to `~/.config/opencode/agents/`, from the
+models file:
 
-1. If an agent named `svv-stack-<role>` exists, such as
-   `~/.config/opencode/agents/svv-stack-review.md`, spawn it. Its `model` field
-   already holds the role's model.
-2. Otherwise run the model headless with
-   `opencode run -m <provider>/<model-id>#<effort> "<brief>"`, in the
-   background. Take the provider from the user's opencode config. A headless run
-   doesn't share this session's permissions, so keep it to read-only work
-   unless the user approved edits.
-3. Otherwise spawn the built-in `general` subagent and say that the role ran on
-   its model.
+- `svv-stack-<role>.md` for each role in [`models.md`](../models.md).
+- `svv-stack-<name>.md` for each agent in `<svv-stack>/agents/`, on the model
+  of its `role`.
 
-For an `inherit` value, use the built-in `general` subagent.
+Each file sets `model` to `<provider>/<model-id>` and `variant` to the role's
+effort. `sync-agents` takes the provider from the models opencode lists,
+and prefers the provider of the `model` in `opencode.json`. If the model has no
+variant for that effort, it uses the nearest lower one. If no provider serves
+the model, or the role is `inherit`, the file sets no model, and the agent runs
+on the session model. The file's comments say which of these applied.
 
-An `svv-stack-<role>` agent fixes its effort, so it can't run one step higher or
-lower. For a stepped spawn, use step 2 with the stepped effort. If you can't,
-spawn the role's agent and say that the step didn't apply.
+The `install` and `setup` steps run `sync-agents`. If `subagent` reports that an
+`svv-stack-` agent doesn't exist, tell the user once to run
+`npx @viktorsomogyi/svv-stack sync-agents` and start a new session. For this
+session, spawn the built-in `general` subagent, put the agent's body at the top
+of the prompt if the verb names one, and say that the role ran on the session
+model.
+
+An agent fixes its effort, so a spawn one step higher or lower can't use it.
+For a stepped spawn, run the model headless with
+`opencode run -m <provider>/<model-id>#<stepped effort> "<brief>"`, in the
+background, taking `<provider>` from the role's agent file. Put the agent's
+body at the top of the brief if the verb names one. A headless run
+doesn't share this session's permissions, so keep it to read-only work unless
+the user approved edits. If you can't, spawn the role's agent and say that the
+step didn't apply.
 
 The default nesting depth is one, so a subagent can't spawn another. When a
 skill that runs as a subagent needs to spawn one, such as `code-review` inside
@@ -51,10 +65,15 @@ List the model IDs from the providers in the user's opencode config, and treat
 them as `listed`. Run `opencode models` if it exists. If neither gives a list,
 ask the user to paste IDs and mark them `unverified`.
 
+The new models file takes effect in new sessions, after `sync-agents`
+regenerates the agents. opencode loads agents when a session starts, so probe a
+role headless instead of through its agent:
+`opencode run -m <provider>/<model-id>#<effort> "Reply with the word ok."`.
+
 ## Paths
 
 | Neutral | opencode |
 | --- | --- |
 | Always-applied instructions | `AGENTS.md`. |
 | Skills | `~/.config/opencode/skills/` and `.opencode/skills/`. |
-| Agents | `~/.config/opencode/agents/` and `.opencode/agents/`. |
+| Agents | `~/.config/opencode/agents/` and `.opencode/agents/`. svv-stack generates its agents in the first. |

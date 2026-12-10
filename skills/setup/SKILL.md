@@ -58,7 +58,8 @@ whether to accept the table or change roles. Offer the `listed` models and
 ## 5. Offer a probe
 
 If any role is `unverified`, offer to check it. For each, spawn a subagent on
-that role with the brief "Reply with the word ok." and nothing else. A reply
+that role with the brief "Reply with the word ok." and nothing else. If your
+adapter's setup section gives another way to probe, use that instead. A reply
 means the ID works. A spawn error means it doesn't: show the error, ask for a
 replacement, and probe again. Skip roles the user declines to probe, and keep
 them `unverified`.
@@ -74,7 +75,22 @@ produce the same file.
 If your adapter's setup section names a way to let the harness read
 svv-stack's files without a prompt, offer it now.
 
-## 7. Set the worktree folder
+## 7. Sync the native agents
+
+Some harnesses take a subagent's model from an agent definition, not from the
+spawn call. For them, the installer generates one agent per role and one per
+svv-stack agent from the models file, so they need regenerating after every
+change to it. Run:
+
+```bash
+node <svv-stack>/bin/install.mjs sync-agents
+```
+
+It writes agents only for the harnesses that have svv-stack's skills, and
+does nothing for the rest. If it fails, or `node` isn't available, show the
+output and ask the user to run `npx @viktorsomogyi/svv-stack sync-agents`.
+
+## 8. Set the worktree folder
 
 Skills that create worktrees, such as `deliver-bugfix`, put them in a folder
 inside the project. Ask the user which folder to use, relative to the project
@@ -88,7 +104,7 @@ Keep the file's other keys as they are, and create the file if it's missing.
 Accept only a relative path that stays inside the project: no leading `/`, no
 `~`, and no `..`.
 
-## 8. Offer the other harnesses
+## 9. Offer the other harnesses
 
 Ask which other harnesses should load svv-stack. For each one picked, give the
 commands, or run them once the user agrees:
@@ -99,10 +115,13 @@ commands, or run them once the user agrees:
   Cursor.
 - Codex or opencode: Run `npx @viktorsomogyi/svv-stack install --harness codex`
   or `--harness opencode`. The installer copies each skill as
-  `svv-stack-<name>`, so it never collides with a same-named skill.
+  `svv-stack-<name>`, so it never collides with a same-named skill, and
+  generates the harness's agents from the models file.
 
-## 9. Report
+## 10. Report
 
 Say the files were written, list the roles and models, name any role left
-`unverified`, and give the worktree folder or say it was skipped. Say that new
+`unverified`, and give the worktree folder or say it was skipped. Pass on any
+warning from `sync-agents`, such as a role that runs on the session model
+because no provider serves its model. Say that new
 sessions pick up the changes and that rerunning this skill updates the files.

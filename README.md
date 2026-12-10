@@ -103,7 +103,14 @@ automatic invocation depends on the harness and agent.
   `~/.config/opencode/skills` as `svv-stack-<name>`. For `--scope project`, it
   uses `.agents/skills` or `.opencode/skills` in the current directory. The
   copies point at `~/.svv-stack` for the docs they read.
-- Skips a folder it didn't create. It never overwrites one.
+- Codex and opencode: Generates one agent per role and one per svv-stack agent,
+  as `svv-stack-<name>`, in `~/.codex/agents` or `~/.config/opencode/agents`.
+  These harnesses take a subagent's model from its agent definition, so each
+  agent carries its role's model from `~/.config/svv-stack/models.toml`, or the
+  defaults until you run setup. The agents always go in your user config,
+  whatever the scope. Claude Code and Cursor take the model on each spawn and
+  need no generated agents.
+- Skips a folder or agent file it didn't create. It never overwrites one.
 
 ### Claude Code read access
 
@@ -162,6 +169,8 @@ To make the change by hand, add both folders as absolute paths:
 ### Update and uninstall
 
 - Update: Rerun `install`.
+- Regenerate the Codex and opencode agents after you edit `models.toml` by
+  hand: Run `sync-agents`. The setup skill runs it for you.
 - Preview: Add `--dry-run` to any command.
 - Remove: Run `uninstall`. `uninstall --purge` also deletes `~/.svv-stack`.
 
@@ -169,12 +178,14 @@ To make the change by hand, add both folders as absolute paths:
 
 Load svv-stack without installing it. In Claude Code, run
 `claude --plugin-dir <repo>`. In Codex or opencode, link a skill folder into
-the skills folder yourself.
+the skills folder yourself, and run `node bin/install.mjs sync-agents --harness
+codex,opencode` to generate the agents.
 
 ## Layout
 
 ```text
 bin/install.mjs              The npx installer
+bin/native-agents.mjs        Generates the Codex and opencode agents from the models file
 package.json                npm package manifest
 plugin.json                 Harness-neutral manifest (agent-plugins.org schema)
 .claude-plugin/             Claude Code manifest and single-plugin marketplace

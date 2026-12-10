@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Installs svv-stack into Claude Code, Codex, and opencode.
+// Installs svv-stack into Claude Code, Codex, and opencode, and generates the
+// Codex and opencode agents that route each role to its model.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { NATIVE, countAgents, removeAgents, syncAgents } from './native-agents.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = os.homedir();
@@ -14,10 +16,12 @@ const CLAUDE_HOME = path.resolve(process.env.CLAUDE_CONFIG_DIR || path.join(HOME
 const CLAUDE_SETTINGS = path.join(CLAUDE_HOME, 'settings.json');
 // Claude Code refuses or prompts for reads outside the working directories.
 // Skills read the plugin's docs from its cache and the user's config folder.
-const READ_DIRS = [path.join(CLAUDE_HOME, 'plugins', 'cache', 'svv-stack'), path.join(HOME, '.config', 'svv-stack')];
+const CONFIG_DIR = path.join(HOME, '.config', 'svv-stack');
+const MODELS_FILE = path.join(CONFIG_DIR, 'models.toml');
+const READ_DIRS = [path.join(CLAUDE_HOME, 'plugins', 'cache', 'svv-stack'), CONFIG_DIR];
 const PREFIX = 'svv-stack-';
 const MARKER = '.svv-stack-owned';
-const SHIPPED = ['skills', 'agents', 'docs', 'licenses', 'plugin.json', '.claude-plugin', '.cursor-plugin', 'README.md', 'package.json'];
+const SHIPPED = ['bin', 'skills', 'agents', 'docs', 'licenses', 'plugin.json', '.claude-plugin', '.cursor-plugin', 'README.md', 'package.json'];
 const HARNESSES = ['claude', 'codex', 'opencode'];
 
 const USAGE = `Usage: svv-stack <command> [options]
@@ -29,12 +33,16 @@ Commands:
   allow-reads  Let Claude Code read svv-stack's files without a prompt. Adds
                the plugin cache and ~/.config/svv-stack to
                permissions.additionalDirectories in ${CLAUDE_SETTINGS}.
+  sync-agents  Regenerate the Codex and opencode agents, one per role and
+               one per svv-stack agent, from ${MODELS_FILE}.
+               Install runs it. Rerun it after you change that file.
 
 Options:
   --harness <list>   Comma-separated: claude, codex, opencode, or all.
                      Default: the harnesses found on this machine.
   --scope <scope>    user (default), project, or local. For codex and opencode,
-                     project and local both mean the current directory.
+                     project and local both mean the current directory. Codex
+                     and opencode agents always go in the user's config.
   --dry-run          Print what would change and change nothing.
   --allow-reads      With install: run allow-reads without asking.
   --purge            With uninstall: also delete ${STABLE}.
@@ -55,7 +63,7 @@ function parse(argv) {
     else if (a === '-h' || a === '--help') o.cmd = 'help';
     else fail(`Unknown option: ${a}`);
   }
-  if (!['install', 'uninstall', 'status', 'allow-reads', 'help'].includes(o.cmd)) fail(`Unknown command: ${o.cmd}`);
+  if (!['install', 'uninstall', 'status', 'allow-reads', 'sync-agents', 'help'].includes(o.cmd)) fail(`Unknown command: ${o.cmd}`);
   if (!['user', 'project', 'local'].includes(o.scope)) fail(`Unknown scope: ${o.scope}`);
   return o;
 }
@@ -159,6 +167,22 @@ function installSkills(harness, o) {
   }
 }
 
+function skillCount(harness, scope) {
+  const base = skillsDir(harness, scope);
+  return fs.existsSync(base) ? fs.readdirSync(base).filter((x) => x.startsWith(PREFIX) && owned(path.join(base, x))).length : 0;
+}
+
+function sync(harnesses, o) {
+  const native = harnesses.filter((h) => NATIVE.includes(h));
+  if (native.length) syncAgents({ root: ROOT, home: HOME, harnesses: native, modelsFile: MODELS_FILE, dryRun: o.dryRun, transform });
+}
+
+// Without --harness, sync only the harnesses that have svv-stack's skills.
+function syncTargets(o) {
+  if (o.harness) return pickHarnesses(o.harness);
+  return NATIVE.filter((h) => skillCount(h, 'user') + skillCount(h, 'project') > 0);
+}
+
 function removeSkills(harness, o) {
   const base = skillsDir(harness, o.scope);
   if (!fs.existsSync(base)) return;
@@ -257,9 +281,7 @@ function status(harnesses, o) {
       const reads = Array.isArray(dirs) && READ_DIRS.every((d) => dirs.includes(d)) ? 'allowed' : 'not allowed (run allow-reads)';
       console.log(`claude: ${r && r.stdout.includes('svv-stack') ? 'installed' : 'not installed'}, reads ${reads}`);
     } else {
-      const base = skillsDir(h, o.scope);
-      const n = fs.existsSync(base) ? fs.readdirSync(base).filter((x) => x.startsWith(PREFIX) && owned(path.join(base, x))).length : 0;
-      console.log(`${h}: ${n} skills in ${base}`);
+      console.log(`${h}: ${skillCount(h, o.scope)} skills in ${skillsDir(h, o.scope)}, ${countAgents(h, HOME)} agents`);
     }
   }
 }
@@ -269,16 +291,27 @@ if (o.cmd === 'help') {
   console.log(USAGE);
 } else if (o.cmd === 'allow-reads') {
   editReadDirs(o, true);
+} else if (o.cmd === 'sync-agents') {
+  const targets = syncTargets(o);
+  if (targets.some((h) => NATIVE.includes(h))) sync(targets, o);
+  else console.log('No Codex or opencode install of svv-stack found, so there are no agents to sync. Claude Code and Cursor need none.');
 } else {
   const harnesses = pickHarnesses(o.harness);
   if (o.cmd === 'status') status(harnesses, o);
   else if (o.cmd === 'install') {
     installStable(o);
     for (const h of harnesses) h === 'claude' ? installClaude(o) : installSkills(h, o);
+    sync(harnesses, o);
     if (harnesses.includes('claude')) await offerReadDirs(o);
     console.log(`\nDone. Run ${harnesses.includes('claude') ? 'svv-stack:setup' : 'the svv-stack-setup skill'} once to write the models file.`);
   } else {
     for (const h of harnesses) h === 'claude' ? removeClaude(o) : removeSkills(h, o);
+    // Agents are per user, so keep them while the other scope still has skills.
+    const other = o.scope === 'user' ? 'project' : 'user';
+    for (const h of harnesses.filter((x) => NATIVE.includes(x))) {
+      if (skillCount(h, other)) console.log(`Keep the ${h} agents: ${skillsDir(h, other)} still has svv-stack's skills.`);
+      else removeAgents(h, HOME, o.dryRun);
+    }
     if (o.purge && !o.dryRun) fs.rmSync(STABLE, { recursive: true, force: true });
     else if (o.purge) console.log(`Would remove ${STABLE}`);
   }

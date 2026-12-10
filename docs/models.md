@@ -43,6 +43,12 @@ confirmed during setup. Use such an ID anyway. If the spawn fails, tell the
 user which role failed and that `svv-stack:setup` can fix it, then run the
 role on the session model.
 
+Codex and opencode take a subagent's model from its agent definition, not from
+the spawn call. For them, svv-stack generates one agent per role and one per
+svv-stack agent from this file. `svv-stack:setup` regenerates them. If you edit
+the file by hand, run `npx @viktorsomogyi/svv-stack sync-agents`, then start a
+new session.
+
 ## Roles
 
 | Role | Work | Default |
@@ -61,7 +67,8 @@ route roles to more than one provider, put `review` and `verify` on different
 ones. If you use only one provider, both default to the same model.
 
 To add a role, add a row here and bump the `# defaults` version in this file.
-Reference the role from the skill that needs it.
+Reference the role from the skill that needs it. Keep the row's shape:
+`sync-agents` reads each role's name, work, and default from this table.
 
 ## Budgets
 
