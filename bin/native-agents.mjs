@@ -82,33 +82,51 @@ function namedAgents(root) {
     });
 }
 
-// The models opencode can run: [{ provider, id, variants }]. variants is null
-// when only the config file was readable, so the variant names are unknown.
-function opencodeCatalog(home) {
-  let preferred = null;
-  let config = {};
-  try {
-    config = JSON.parse(fs.readFileSync(path.join(home, '.config', 'opencode', 'opencode.json'), 'utf8'));
-    preferred = typeof config.model === 'string' ? config.model.split('/')[0] : null;
-  } catch {}
+// Asks opencode for the models it can run, or returns why it couldn't.
+function listedModels(home) {
   // opencode creates its state folders on first run, so ask it only when its
   // config folder shows it already ran under this home.
-  const ran = fs.existsSync(path.join(home, '.config', 'opencode'));
-  const r = ran ? spawnSync('opencode', ['api', 'model.list'], { encoding: 'utf8', timeout: 30000 }) : {};
-  if (r.status === 0) {
-    try {
-      const data = JSON.parse(r.stdout).data;
-      if (Array.isArray(data)) {
-        const models = data.map((m) => ({ provider: m.providerID, id: m.id, variants: Array.isArray(m.variants) ? m.variants.map((v) => v.id) : [] }));
-        return { models, preferred };
-      }
-    } catch {}
+  if (!fs.existsSync(path.join(home, '.config', 'opencode'))) return { error: 'opencode has no config folder' };
+  const r = spawnSync('opencode', ['api', 'model.list'], { encoding: 'utf8', timeout: 30000 });
+  if (r.error) return { error: `opencode api model.list failed: ${r.error.code || r.error.message}` };
+  if (r.status !== 0) return { error: `opencode api model.list exited with ${r.status}: ${(r.stderr || r.stdout).trim().split('\n')[0]}` };
+  try {
+    const data = JSON.parse(r.stdout).data;
+    if (!Array.isArray(data)) return { error: 'opencode api model.list returned no model list' };
+    return { models: data.map((m) => ({ provider: m.providerID, id: m.id, variants: Array.isArray(m.variants) ? m.variants.map((v) => v.id) : [] })) };
+  } catch {
+    return { error: `opencode api model.list returned something other than JSON: ${r.stdout.trim().slice(0, 120)}` };
   }
-  const models = [];
+}
+
+// The models opencode can run: [{ provider, id, variants }], from opencode's
+// own list plus the models opencode.json configures. The list can come back
+// without a configured provider, so the config fills the gap. A model only the
+// config names has variants null: its variant names are unknown.
+function opencodeCatalog(home) {
+  const notes = [];
+  let config = {};
+  const file = path.join(home, '.config', 'opencode', 'opencode.json');
+  try {
+    if (fs.existsSync(file)) config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    notes.push(`Couldn't parse ${file}: ${e.message}`);
+  }
+  const preferred = typeof config.model === 'string' ? config.model.split('/')[0] : null;
+  const listed = listedModels(home);
+  if (listed.error) notes.push(`${listed.error}. Used only the models ${file} configures, with each role's effort as the variant.`);
+  const models = listed.models || [];
+  const seen = new Set(models.map((m) => `${m.provider}/${m.id}`));
+  const gaps = new Set();
   for (const [provider, p] of Object.entries(config.provider || {})) {
-    for (const id of Object.keys(p?.models || {})) models.push({ provider, id, variants: null });
+    for (const id of Object.keys(p?.models || {})) {
+      if (seen.has(`${provider}/${id}`)) continue;
+      models.push({ provider, id, variants: null });
+      if (listed.models) gaps.add(provider);
+    }
   }
-  return { models, preferred };
+  for (const p of gaps) notes.push(`opencode's model list lacks some ${p} models that ${file} configures. Used the config for those, with each role's effort as the variant.`);
+  return { models, preferred, notes };
 }
 
 // Resolves a role value to opencode's provider/model and variant, with notes
@@ -179,6 +197,7 @@ export function syncAgents({ root, home, harnesses, modelsFile, dryRun, transfor
   for (const harness of harnesses) {
     const dir = agentsDir(harness, home);
     const catalog = harness === 'opencode' ? opencodeCatalog(home) : null;
+    for (const n of catalog?.notes || []) console.warn(`opencode: ${n}`);
     const wanted = new Set();
     let written = 0;
     for (const spec of list) {
