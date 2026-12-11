@@ -117,16 +117,12 @@ function opencodeCatalog(home) {
   if (listed.error) notes.push(`${listed.error}. Used only the models ${file} configures, with each role's effort as the variant.`);
   const models = listed.models || [];
   const seen = new Set(models.map((m) => `${m.provider}/${m.id}`));
-  const gaps = new Set();
   for (const [provider, p] of Object.entries(config.provider || {})) {
     for (const id of Object.keys(p?.models || {})) {
-      if (seen.has(`${provider}/${id}`)) continue;
-      models.push({ provider, id, variants: null });
-      if (listed.models) gaps.add(provider);
+      if (!seen.has(`${provider}/${id}`)) models.push({ provider, id, variants: null, gap: Boolean(listed.models) });
     }
   }
-  for (const p of gaps) notes.push(`opencode's model list lacks some ${p} models that ${file} configures. Used the config for those, with each role's effort as the variant.`);
-  return { models, preferred, notes };
+  return { models, preferred, notes, file };
 }
 
 // Resolves a role value to opencode's provider/model and variant, with notes
@@ -146,7 +142,7 @@ function resolveOpencode({ id, effort }, catalog) {
     variant = lower.find((v) => pick.variants.includes(v)) || null;
     if (variant !== effort) notes.push(`${pick.provider}/${id} has no ${effort} variant, so this agent uses ${variant || 'the model default'}.`);
   }
-  return { model: `${pick.provider}/${id}`, variant, notes };
+  return { model: `${pick.provider}/${id}`, variant, notes, pick };
 }
 
 function tomlString(s) {
@@ -160,14 +156,14 @@ function render(harness, spec, catalog, source) {
     if (spec.value.id) lines.push(`model = ${JSON.stringify(spec.value.id)}`);
     if (spec.value.effort) lines.push(`model_reasoning_effort = ${JSON.stringify(spec.value.effort)}`);
     lines.push(`developer_instructions = ${tomlString(spec.body)}`);
-    return { content: `${lines.join('\n')}\n`, notes: [] };
+    return { content: `${lines.join('\n')}\n`, notes: [], pick: null };
   }
   const r = resolveOpencode(spec.value, catalog);
   const lines = ['---', `# ${header}`, ...r.notes.map((n) => `# ${n}`), `description: ${JSON.stringify(spec.description)}`, 'mode: subagent'];
   if (r.model) lines.push(`model: ${r.model}`);
   if (r.variant) lines.push(`variant: ${r.variant}`);
   lines.push('---', '', spec.body);
-  return { content: `${lines.join('\n')}\n`, notes: r.notes };
+  return { content: `${lines.join('\n')}\n`, notes: r.notes, pick: r.pick };
 }
 
 function specs(root, modelsFile, transform) {
@@ -199,6 +195,8 @@ export function syncAgents({ root, home, harnesses, modelsFile, dryRun, transfor
     const catalog = harness === 'opencode' ? opencodeCatalog(home) : null;
     for (const n of catalog?.notes || []) console.warn(`opencode: ${n}`);
     const wanted = new Set();
+    // Providers a role resolved through although opencode's list lacked them.
+    const gaps = new Set();
     let written = 0;
     for (const spec of list) {
       const file = path.join(dir, spec.name + ext(harness));
@@ -207,13 +205,17 @@ export function syncAgents({ root, home, harnesses, modelsFile, dryRun, transfor
         console.warn(`Skip ${file}: it exists and svv-stack didn't create it.`);
         continue;
       }
-      const { content, notes } = render(harness, spec, catalog, source);
+      const { content, notes, pick } = render(harness, spec, catalog, source);
       for (const n of notes) console.warn(`${harness} ${spec.name}: ${n}`);
+      if (pick?.gap) gaps.add(pick.provider);
       if (fs.existsSync(file) && fs.readFileSync(file, 'utf8') === content) continue;
       written++;
       if (dryRun) continue;
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(file, content);
+    }
+    for (const p of gaps) {
+      console.warn(`opencode: opencode's model list lacks the ${p} models that the roles use, so svv-stack took them from ${catalog.file} and can't tell which effort levels they offer. Those agents use each role's effort as given.`);
     }
     console.log(`${dryRun ? 'Would write' : 'Wrote'} ${written} of ${list.length} ${harness} agents in ${dir}, from ${source}`);
     for (const file of ownedFiles(harness, home)) {
