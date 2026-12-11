@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: Review the changes on the current branch, or on a given pull request, for correctness, consistency, design, security, and tests, then have an independent reviewer validate every finding before reporting. Use when asked to do a code review, to review HEAD or a branch, or when another skill such as review-loop calls for a review.
+description: Review the changes on the current branch, or on a given pull request, for correctness, consistency, design, security, and tests. A code-reviewer agent reviews the diff, and an independent review-verifier agent validates every finding before reporting. Use when asked to do a code review, to review HEAD or a branch, or when another skill such as review-loop calls for a review.
 argument-hint: "[pr-number]"
 ---
 
@@ -23,56 +23,26 @@ uses.
 - Get the purpose from `git log <base>..HEAD --oneline` or the user's
   description.
 
-## Step 2: Review against these criteria
+Don't review the diff yourself. The next steps hand the review and its
+validation to separate agents, so each runs on its own role's model and starts
+from its brief instead of your reasoning.
 
-### Correctness
+## Step 2: Review
 
-- Existing invariants the change violates. Highlight these.
-- Logic bugs, off-by-one errors, wrong conditions.
-- Unhandled edge cases, null or undefined values, empty collections.
-- Missing, swallowed, or inconsistent error handling.
-- A fix that covers only some of the paths to the bad state, such as another
-  caller or entry point, a direct hand-off that skips the changed check, or a
-  sibling copy of the same logic.
-
-### Consistency
-
-- Match with established patterns in the surrounding code.
-- Naming of variables, functions, files, and components.
-- Abstraction level consistent with the module.
-
-### Design and maintainability
-
-- Run the `software-design` skill in review mode with the purpose, base, and
-  diff range from step 1. Include its cross-module assessment and candidate
-  findings in this review; pass the findings through step 3 with the others.
-- Obvious performance issues, such as N+1 queries or blocking calls.
-
-### Security
-
-- Hardcoded secrets or credentials.
-- Unsafe handling of user input.
-- Missing or inconsistent authentication or authorization checks.
-
-### Tests
-
-- Test coverage of the changes.
-- Existing tests that the change invalidates.
-- Obvious missing edge cases.
-- Tests that can pass or fail by chance: sleeps, races, unordered collections,
-  shared state, or timing margins of zero.
-- Tests placed apart from the class's existing tests without a reason.
+Spawn the `code-reviewer` agent. Give it the base, the diff range
+`<base>...HEAD`, the purpose, the commits, and the worktree path. Add the
+requirements and any context the user or the caller gave, such as what to
+focus on: the agent sees only its brief. It returns numbered findings with
+evidence, and a module-structure assessment.
 
 ## Step 3: Independent validation
 
-Spawn a subagent on role `verify`. Give it the step 2 findings, the base, and
-the diff range. Ask it to check each finding against the code and drop those
-that don't hold up. The surviving findings form the output.
+If the review has no findings, skip this step.
 
-If the caller says it validates the findings itself, skip this step. Output
-the step 2 findings, mark them unvalidated, and give the base and the diff
-range. A caller that runs this skill in a subagent does this, because some
-harnesses don't let a subagent spawn another one.
+Spawn the `review-verifier` agent. Give it the findings, the base, the diff
+range, the purpose, and the worktree path. It keeps the findings that hold up
+and drops the rest. Apply any corrected severity or location it gives. The
+kept findings form the output.
 
 ## Step 4: Output
 
@@ -80,11 +50,12 @@ Keep comments concise.
 
 List the commits first, with `git log --oneline <base>..HEAD`.
 
-Then report issues by category, in this order: Correctness, Consistency,
-Design and maintainability, Security, Tests.
+Then report the kept findings by category, in this order: Correctness,
+Consistency, Design and maintainability, Security, Tests.
 
-Include the short module-structure assessment from `software-design` under
-Design and maintainability, even if it has no actionable findings.
+Include the reviewer's module-structure assessment under Design and
+maintainability, even if it has no actionable findings. End with how many
+findings the verifier dropped.
 
 #### Short issue summary
 

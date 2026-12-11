@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: Run code review and fix rounds on the current branch until a review comes back clean. Each round runs the code-review skill in a fresh subagent, has a verify subagent check its findings, has an implement subagent fix every correctness finding, every outdated or stale finding, and every warning or worse, and commits. The loop stops to ask the user when a fix would leave the chosen approach, such as touching upstream Kafka code. Use when the user asks to review and fix a branch until it's clean, to "loop the review", to address review findings until none are left, or when another skill such as deliver-bugfix calls for the review loop.
+description: Run code review and fix rounds on the current branch until a review comes back clean. Each round runs the code-review skill, whose fresh reviewer and verifier agents find and validate the findings, has an implement subagent fix every correctness finding, every outdated or stale finding, and every warning or worse, and commits. The loop stops to ask the user when a fix would leave the chosen approach, such as touching upstream Kafka code. Use when the user asks to review and fix a branch until it's clean, to "loop the review", to address review findings until none are left, or when another skill such as deliver-bugfix calls for the review loop.
 argument-hint: "[requirements or ticket]"
 ---
 
@@ -40,29 +40,22 @@ user questions, and commits yourself.
 Hand every fix to the fix subagent, even a one-line edit. The `implement` role
 names the model for code changes, and an edit you make yourself bypasses it.
 
-Spawn the review and verify subagents yourself, one after the other, as the
-loop describes. Some harnesses don't let a subagent spawn another one, so a
-review subagent can't start its own verifier.
-
 ## The loop
 
 Repeat until a review round comes back clean:
 
-1. Spawn a new subagent on role `review` that runs the `code-review` skill on
-   `HEAD`, with the base commit if you have one. Tell it that you validate the
-   findings yourself, so it returns them unvalidated. Use a new one each round,
-   so the review isn't anchored on your reasoning or the previous round.
-2. Spawn a new subagent on role `verify`. Give it the review's findings, the
-   base, and the diff range. Ask it to check each finding against the code and
-   drop those that don't hold up. The surviving findings are the round's
-   findings. If the review found nothing, skip this step.
-3. Collect the findings to address:
+1. Run the `code-review` skill on `HEAD`, with the base commit if you have one,
+   and the requirements as its purpose and context. It spawns a new reviewer
+   and a new verifier each round, so the review isn't anchored on your
+   reasoning or the previous round, and every finding it reports has been
+   independently validated.
+2. Collect the findings to address:
    - Every Correctness finding, at any severity.
    - Every outdated or stale finding, in any category and at any severity, such
      as a comment, Javadoc, doc, log message, test name, or config description
      that no longer matches the code.
    - Every `Warning` or `Critical` finding in other categories.
-4. If there are none, the loop ends. Otherwise check each against the approach
+3. If there are none, the loop ends. Otherwise check each against the approach
    (next section), have the fix subagent fix the rest, run the tests, and
    commit (see "Commits"). Then start the next round.
 

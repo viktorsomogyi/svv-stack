@@ -55,8 +55,9 @@ the user approved edits. If you can't, spawn the role's agent and say that the
 step didn't apply.
 
 The default nesting depth is one, so a subagent can't spawn another. svv-stack's
-skills spawn from the top-level session: `review-loop`, for example, spawns the
-`verify` subagent itself instead of leaving it to the review subagent. If a
+skills spawn from the top-level session: `code-review`, for example, spawns its
+`code-reviewer` and `review-verifier` agents in turn, so neither spawns the
+other. If a
 skill that runs as a subagent still needs to spawn one, follow the inline
 fallback in [`conventions.md`](../conventions.md) and say that the step ran
 inline. Setting `experimental.subagent_depth` in `opencode.json` raises the

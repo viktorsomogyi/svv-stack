@@ -49,8 +49,8 @@ its `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` environment variable. Resolve a role's
 For an `inherit` value, omit `model` and `effort`.
 
 A subagent can't spawn another subagent. svv-stack's skills spawn from the
-top-level session: `review-loop`, for example, spawns the `verify` subagent
-itself instead of leaving it to the review subagent. If a skill that runs as a
+top-level session: `code-review`, for example, spawns its `code-reviewer` and
+`review-verifier` agents in turn, so neither spawns the other. If a skill that runs as a
 subagent still needs to spawn one, follow the inline fallback in
 [`conventions.md`](../conventions.md) and say that the step ran inline.
 

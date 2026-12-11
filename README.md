@@ -20,7 +20,7 @@ each kind of work to a model.
 | Skill | Use it to |
 | --- | --- |
 | `svv-stack:setup` | Pick a model per role from what your harness can spawn, set the worktree folder, and write the settings files. |
-| `svv-stack:code-review` | Review a branch or PR and have an independent reviewer validate every finding. |
+| `svv-stack:code-review` | Review a branch or PR with a `code-reviewer` agent, and have an independent `review-verifier` agent validate every finding. |
 | `svv-stack:review-loop` | Run review and fix rounds until a review comes back clean. |
 | `svv-stack:fix-bug` | Fix a bug that's already been found, such as a `hunt-and-verify` finding: reproduce, fix, review, and commit. No ticket or PR needed. |
 | `svv-stack:deliver-bugfix` | Take a bug from an issue tracker to a draft PR: read the ticket, check a forked project's upstream for an existing fix, run `fix-bug`, and open the PR. |
@@ -47,6 +47,8 @@ automatic invocation depends on the harness and agent.
 
 | Agent | Role | Does |
 | --- | --- | --- |
+| `code-reviewer` | `review` | Reviews one diff for correctness, consistency, design, security, and tests, and returns findings with evidence. `code-review` runs it, so `review-loop` gets a fresh one each round. |
+| `review-verifier` | `verify` | Checks each review finding against the code and drops the ones that don't hold up. `code-review` runs it after the reviewer. |
 | `bug-hunter` | `explore` | Hunts one slice of a codebase for reachable bugs and returns candidates with evidence. `hunt-and-verify` runs it on `investigate` for high-risk slices. |
 | `bug-skeptic` | `verify` | Tries to refute one bug claim, quotes the first real caller, and derives severity from preconditions. Works on its own on a single bug report. |
 | `comment-sicko` | `cleanup` | Strips needless comments from a diff and flags code that needs a comment to make sense. |
