@@ -39,6 +39,9 @@ that provider serves works, even one that `spawn_agent` doesn't list as an
 override. For an `inherit` value, the file sets neither, and the agent runs on
 the session model.
 
+To report which model an agent ran on, read the `model` and
+`model_reasoning_effort` fields of its file in `~/.codex/agents/`.
+
 The `install` and `setup` steps run `sync-agents`. If `spawn_agent` rejects an
 `svv-stack-` agent type, tell the user once to run
 `npx @viktorsomogyi/svv-stack sync-agents` and start a new session. For this

@@ -69,6 +69,11 @@ Spawn a subagent on role `verify`. Give it the step 2 findings, the base, and
 the diff range. Ask it to check each finding against the code and drop those
 that don't hold up. The surviving findings form the output.
 
+If the caller says it validates the findings itself, skip this step. Output
+the step 2 findings, mark them unvalidated, and give the base and the diff
+range. A caller that runs this skill in a subagent does this, because some
+harnesses don't let a subagent spawn another one.
+
 ## Step 4: Output
 
 Keep comments concise.
