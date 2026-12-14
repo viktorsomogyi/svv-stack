@@ -47,6 +47,7 @@ automatic invocation depends on the harness and agent.
 
 | Agent | Role | Does |
 | --- | --- | --- |
+| `implementer` | `implement` | Makes one code change from a brief inside the chosen approach, runs the tests, and reports what changed. `fix-bug` and `review-loop` hand it every code change; it never commits. |
 | `code-reviewer` | `review` | Reviews one diff for correctness, consistency, design, security, and tests, and returns findings with evidence. `code-review` runs it, so `review-loop` gets a fresh one each round. |
 | `review-verifier` | `verify` | Checks each review finding against the code and drops the ones that don't hold up. `code-review` runs it after the reviewer. |
 | `bug-hunter` | `explore` | Hunts one slice of a codebase for reachable bugs and returns candidates with evidence. `hunt-and-verify` runs it on `investigate` for high-risk slices. |

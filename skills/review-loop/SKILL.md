@@ -1,6 +1,6 @@
 ---
 name: review-loop
-description: Run code review and fix rounds on the current branch until a review comes back clean. Each round runs the code-review skill, whose fresh reviewer and verifier agents find and validate the findings, has an implement subagent fix every correctness finding, every outdated or stale finding, and every warning or worse, and commits. The loop stops to ask the user when a fix would leave the chosen approach, such as touching upstream Kafka code. Use when the user asks to review and fix a branch until it's clean, to "loop the review", to address review findings until none are left, or when another skill such as deliver-bugfix calls for the review loop.
+description: Run code review and fix rounds on the current branch until a review comes back clean. Each round runs the code-review skill, whose fresh reviewer and verifier agents find and validate the findings, has the implementer agent fix every correctness finding, every outdated or stale finding, and every warning or worse, and commits. The loop stops to ask the user when a fix would leave the chosen approach, such as touching upstream Kafka code. Use when the user asks to review and fix a branch until it's clean, to "loop the review", to address review findings until none are left, or when another skill such as deliver-bugfix calls for the review loop.
 argument-hint: "[requirements or ticket]"
 ---
 
@@ -32,13 +32,13 @@ what you can't find.
 
 ## Delegation
 
-Spawn a subagent on role `implement` to make the fixes. Give it the findings,
-the chosen approach and scope, the worktree path, and the tests to run. Have it
-report the changed files and test results. Keep the decisions, stop points,
-user questions, and commits yourself.
+Spawn the `implementer` agent to make the fixes. Give it the findings, the
+chosen approach and its scope, the rejected alternatives, the worktree path,
+and the tests to run. Keep the decisions, stop points, user questions, and
+commits yourself.
 
-Hand every fix to the fix subagent, even a one-line edit. The `implement` role
-names the model for code changes, and an edit you make yourself bypasses it.
+Hand every fix to the `implementer` agent, even a one-line edit. Its role names
+the model for code changes, and an edit you make yourself bypasses it.
 
 ## The loop
 
@@ -56,7 +56,7 @@ Repeat until a review round comes back clean:
      that no longer matches the code.
    - Every `Warning` or `Critical` finding in other categories.
 3. If there are none, the loop ends. Otherwise check each against the approach
-   (next section), have the fix subagent fix the rest, run the tests, and
+   (next section), have the `implementer` agent fix the rest, run the tests, and
    commit (see "Commits"). Then start the next round.
 
 The requirements are met when all of these hold:
@@ -67,7 +67,7 @@ The requirements are met when all of these hold:
 
 ## Findings that the chosen approach can't fix
 
-Before handing a finding to the fix subagent, check that it can be fixed within
+Before handing a finding to the `implementer` agent, check that it can be fixed within
 the chosen approach. If the fix would require any of these, stop the loop and
 ask the user:
 

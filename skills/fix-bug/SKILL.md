@@ -41,20 +41,21 @@ use it.
 
 ## Delegation
 
-Delegate implementation to a subagent on role `implement`: the reproducing test
-in step 2 and the fix in step 4. The `review-loop` skill in step 7 delegates its
-fixes the same way. Give the subagent the bug, the root cause, the chosen
-approach, the checkout path, and the tests to run, and have it report the
-changed files and test results. Keep the decisions, stop points, user
-questions, and commits yourself.
+Spawn the `implementer` agent for every code change: the reproducing test in
+step 2 and the fix in step 4. The `review-loop` skill in step 7 spawns it for
+its fixes too. Give it the bug, the root cause, the chosen approach and its
+scope, the checkout path, and the tests to run, plus the design brief if step 3
+produced one. Keep the decisions, stop points, user questions, and commits
+yourself.
 
-Spawn the `implement` subagent one step higher when its work touches one of
-the risk areas that step 3 lists. For the step 2 test, judge from the cause you
-traced in step 1. For the step 4 fix, use the step 3 estimate.
+Spawn the `implementer` agent on role `implement`, one step higher, when its
+work touches one of the risk areas that step 3 lists. For the step 2 test,
+judge from the cause you traced in step 1. For the step 4 fix, use the step 3
+estimate.
 
-Run every test, build and reproduction in the foreground with a time limit
-well above how long the command normally takes, such as
-`timeout <seconds> <command>`, and have subagents do the same. A
+Run every test, build and reproduction of your own in the foreground with a
+time limit well above how long the command normally takes, such as
+`timeout <seconds> <command>`. The `implementer` agent does the same. A
 command that hangs is a result: record the command and how long it ran, then
 stop waiting. Treat a hang as reproducing the bug only when the bug is a hang.
 
@@ -111,8 +112,8 @@ and report the bug as skipped with the reasons and the proposed split.
 
 If the chosen approach changes module responsibilities, shared interfaces,
 dependency direction, or state ownership, run the `software-design` skill in
-design mode before step 4. Include its design brief in the implementation
-handoff and have the implementer check for drift as it makes the fix. Keep the
+design mode before step 4. Include its design brief in the `implementer`
+agent's brief, which has it check for drift as it makes the fix. Keep the
 chosen approach and approval gates from this step.
 
 ## 4. Fix the bug
