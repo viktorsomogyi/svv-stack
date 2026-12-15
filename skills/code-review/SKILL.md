@@ -83,6 +83,9 @@ Design and maintainability, even if it has no actionable findings.
 
 #### Short issue summary
 
+The format of the issue summary must be the following:
+
+**Short title for the review finding**
 - **Severity**: `Critical` | `Warning` | `Suggestion`
 - **Location**: filename and function or line reference
 - **Issue**: what the problem is
