@@ -113,6 +113,9 @@ automatic invocation depends on the harness and agent.
   defaults until you run setup. The agents always go in your user config,
   whatever the scope. Claude Code and Cursor take the model on each spawn and
   need no generated agents.
+- Records each skills folder it fills in `~/.config/svv-stack/installs.json`.
+  `uninstall` keeps the agents while any recorded install still has
+  svv-stack's skills, and `sync-agents` removes them once none does.
 - Skips a folder or agent file it didn't create. It never overwrites one.
 
 ### Claude Code read access

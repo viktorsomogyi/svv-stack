@@ -41,7 +41,9 @@ its `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` environment variable. Resolve a role's
    `codex exec -m <model-id> -c model_reasoning_effort=<effort> "<brief>"`. For
    a Claude model, run `claude -p --model <model-id> "<brief>"`. Run it in the
    background, and give the brief the same paths and report shape you'd give
-   an `Agent` call. A headless run doesn't share this session's permissions,
+   an `Agent` call. A headless run has no `svv-stack:<name>` agent to load, so
+   if the verb names an agent, put the body of `<svv-stack>/agents/<name>.md`
+   at the top of the brief. A headless run doesn't share this session's permissions,
    so keep it to read-only work unless the user approved edits.
 4. If neither CLI is available, omit `model` and say that the role ran on the
    session model.

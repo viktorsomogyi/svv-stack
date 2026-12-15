@@ -18,6 +18,9 @@ const CLAUDE_SETTINGS = path.join(CLAUDE_HOME, 'settings.json');
 // Skills read the plugin's docs from its cache and the user's config folder.
 const CONFIG_DIR = path.join(HOME, '.config', 'svv-stack');
 const MODELS_FILE = path.join(CONFIG_DIR, 'models.toml');
+// The skills folders install filled, per harness, so the per-user agents can
+// tell whether any install still uses them, wherever it is.
+const INSTALLS_FILE = path.join(CONFIG_DIR, 'installs.json');
 const READ_DIRS = [path.join(CLAUDE_HOME, 'plugins', 'cache', 'svv-stack'), CONFIG_DIR];
 const PREFIX = 'svv-stack-';
 const MARKER = '.svv-stack-owned';
@@ -165,11 +168,43 @@ function installSkills(harness, o) {
     copyTree(path.join(ROOT, 'skills', name), dest, transform);
     fs.writeFileSync(path.join(dest, MARKER), `${version()}\n`);
   }
+  if (!o.dryRun) recordInstall(harness, base, true);
 }
 
 function skillCount(harness, scope) {
-  const base = skillsDir(harness, scope);
+  return ownedSkills(skillsDir(harness, scope));
+}
+
+function ownedSkills(base) {
   return fs.existsSync(base) ? fs.readdirSync(base).filter((x) => x.startsWith(PREFIX) && owned(path.join(base, x))).length : 0;
+}
+
+function readInstalls() {
+  try {
+    const v = JSON.parse(fs.readFileSync(INSTALLS_FILE, 'utf8'));
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function recordInstall(harness, base, add) {
+  const installs = readInstalls();
+  const dirs = new Set(Array.isArray(installs[harness]) ? installs[harness] : []);
+  if (add) dirs.add(base);
+  else dirs.delete(base);
+  installs[harness] = [...dirs].sort();
+  fs.mkdirSync(CONFIG_DIR, { recursive: true });
+  fs.writeFileSync(INSTALLS_FILE, `${JSON.stringify(installs, null, 2)}\n`);
+}
+
+// The skills folders that still hold svv-stack's skills for a harness: the
+// recorded installs, plus the user and current-project folders, which covers
+// installs from before the record existed.
+function installedDirs(harness) {
+  const recorded = readInstalls()[harness];
+  const dirs = new Set([...(Array.isArray(recorded) ? recorded : []), skillsDir(harness, 'user'), skillsDir(harness, 'project')]);
+  return [...dirs].filter((d) => ownedSkills(d) > 0);
 }
 
 function sync(harnesses, o) {
@@ -177,10 +212,17 @@ function sync(harnesses, o) {
   if (native.length) syncAgents({ root: ROOT, home: HOME, harnesses: native, modelsFile: MODELS_FILE, dryRun: o.dryRun, transform });
 }
 
-// Without --harness, sync only the harnesses that have svv-stack's skills.
+// Without --harness, sync the harnesses that have svv-stack's skills anywhere,
+// and remove the agents of a harness that no longer has any, so a stale agent
+// never outlives a sync.
 function syncTargets(o) {
   if (o.harness) return pickHarnesses(o.harness);
-  return NATIVE.filter((h) => skillCount(h, 'user') + skillCount(h, 'project') > 0);
+  for (const h of NATIVE) {
+    if (installedDirs(h).length || !countAgents(h, HOME)) continue;
+    console.log(`No ${h} install of svv-stack is left, so ${o.dryRun ? 'sync would remove' : 'sync removes'} its agents.`);
+    removeAgents(h, HOME, o.dryRun);
+  }
+  return NATIVE.filter((h) => installedDirs(h).length);
 }
 
 function removeSkills(harness, o) {
@@ -192,6 +234,7 @@ function removeSkills(harness, o) {
     console.log(`${o.dryRun ? 'Would remove' : 'Remove'} ${dir}`);
     if (!o.dryRun) fs.rmSync(dir, { recursive: true, force: true });
   }
+  if (!o.dryRun) recordInstall(harness, base, false);
 }
 
 function claude(args, o) {
@@ -306,10 +349,10 @@ if (o.cmd === 'help') {
     console.log(`\nDone. Run ${harnesses.includes('claude') ? 'svv-stack:setup' : 'the svv-stack-setup skill'} once to write the models file.`);
   } else {
     for (const h of harnesses) h === 'claude' ? removeClaude(o) : removeSkills(h, o);
-    // Agents are per user, so keep them while the other scope still has skills.
-    const other = o.scope === 'user' ? 'project' : 'user';
+    // Agents are per user, so keep them while any other install still has skills.
     for (const h of harnesses.filter((x) => NATIVE.includes(x))) {
-      if (skillCount(h, other)) console.log(`Keep the ${h} agents: ${skillsDir(h, other)} still has svv-stack's skills.`);
+      const others = installedDirs(h).filter((d) => d !== skillsDir(h, o.scope));
+      if (others.length) console.log(`Keep the ${h} agents: svv-stack's skills are still in ${others.join(', ')}.`);
       else removeAgents(h, HOME, o.dryRun);
     }
     if (o.purge && !o.dryRun) fs.rmSync(STABLE, { recursive: true, force: true });
