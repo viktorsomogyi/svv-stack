@@ -47,8 +47,10 @@ model.
 
 An agent fixes its effort, so a spawn one step higher or lower can't use it.
 For a stepped spawn, run the model headless with
-`opencode run -m <provider>/<model-id>#<stepped effort> "<brief>"`, in the
-background, taking `<provider>` from the role's agent file. Put the agent's
+`opencode run -m <provider>/<model-id>#<stepped effort> < <brief-file>`, in the
+background, taking `<provider>` from the role's agent file. Write the brief to
+a temporary file outside the repository, such as one from `mktemp`, and pass it
+on standard input, never as a quoted argument. Put the agent's
 body at the top of the brief if the verb names one. A headless run
 doesn't share this session's permissions, so keep it to read-only work unless
 the user approved edits. If you can't, spawn the role's agent and say that the

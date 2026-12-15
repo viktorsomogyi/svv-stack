@@ -18,10 +18,12 @@ tables.
 Always pass `fork_turns: "none"`. The default, `all`, hands the subagent this
 whole conversation, and svv-stack's subagents start fresh from their brief.
 
-If the session offers no `spawn_agent` tool, run
-`codex exec -m <model-id> -c model_reasoning_effort=<effort> "<brief>"` in the
-background and read its final message. Put the agent's body at the top of the
-brief if the verb names one.
+If the session offers no `spawn_agent` tool, write the brief to a temporary
+file outside the repository, such as one from `mktemp`, and run
+`codex exec -m <model-id> -c model_reasoning_effort=<effort> -o <result-file> - < <brief-file>`
+in the background. Then read `<result-file>`. Pass the brief on standard input,
+never as a quoted argument. Put the agent's body at the top of the brief if the
+verb names one.
 
 ## Models
 

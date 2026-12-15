@@ -37,14 +37,25 @@ its `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` environment variable. Resolve a role's
    read the values.
 2. If the ID starts with the alias name, such as `claude-opus-5-5` for `opus`,
    and no variable is set for that alias, pass the alias.
-3. Otherwise, the model needs a headless run. For an OpenAI-family model, run
-   `codex exec -m <model-id> -c model_reasoning_effort=<effort> "<brief>"`. For
-   a Claude model, run `claude -p --model <model-id> "<brief>"`. Run it in the
-   background, and give the brief the same paths and report shape you'd give
-   an `Agent` call. A headless run has no `svv-stack:<name>` agent to load, so
-   if the verb names an agent, put the body of `<svv-stack>/agents/<name>.md`
-   at the top of the brief. A headless run doesn't share this session's permissions,
-   so keep it to read-only work unless the user approved edits.
+3. Otherwise, the model needs a headless run. Give the brief the same paths
+   and report shape you'd give an `Agent` call. A headless run has no
+   `svv-stack:<name>` agent to load, so if the verb names an agent, put the
+   body of `<svv-stack>/agents/<name>.md` at the top of the brief. Write the
+   brief to a temporary file outside the repository, such as one from
+   `mktemp`, and pass it on standard input, never as a quoted argument. Then
+   run it in the background:
+   - An OpenAI-family model:
+     `codex exec -m <model-id> -c model_reasoning_effort=<effort> -o <result-file> - < <brief-file>`,
+     then read `<result-file>`.
+   - A Claude model: `claude -p --model <model-id> < <brief-file>`, and read
+     its output.
+
+   A headless run can't ask the user to approve an action, and doesn't share
+   this session's permissions, so keep it to read-only work unless the user
+   approved edits for it. Don't run the `implementer` agent headless without
+   that approval: it has to edit files. Ask once per session. If the user
+   declines, spawn it with `model` omitted, and say that it ran on the session
+   model.
 4. If neither CLI is available, omit `model` and say that the role ran on the
    session model.
 
@@ -63,6 +74,38 @@ not full model IDs. Treat those aliases, and the values of the
 `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` variables, as `listed`. Claude Code has no
 local command that lists other models, so ask the user to paste any other ID
 and mark it `unverified`. Offer the probe in the setup skill to check it.
+
+### Map the roles' models to aliases
+
+A role whose model no alias resolves to runs headless, with the limits in
+step 3 of the Models section. Behind a gateway, an alias can resolve to any
+model the gateway serves, so a mapping keeps those roles in normal subagents.
+Claude Code runs behind a gateway when `ANTHROPIC_BASE_URL` is set, in the
+environment or in the `env` block of the settings file.
+
+With a gateway, after the user confirms the roles:
+
+1. List the distinct models the roles use, and which roles use each.
+2. Propose an alias for each model, at most four. Give the first alias to the
+   model of `implement`, because its work needs edits that a headless run
+   can't make without approval. Then cover the models of the roles that run
+   most often, such as `review` and `verify`. Put a Claude model on its own
+   family's alias where you can, such as `claude-opus-5-5` on `opus`. Keep an
+   alias the settings file already maps unless the user agrees to change it.
+3. Name each model left without an alias and the roles that stay headless.
+   Prefer read-only roles, such as `explore` or `inventory`, for those.
+4. Say that a mapping changes the alias everywhere in Claude Code, including
+   `/model` and Claude Code's built-in subagents.
+5. If the user accepts, write each mapping as `ANTHROPIC_DEFAULT_<ALIAS>_MODEL`
+   in the `env` block of the settings file, and keep its other keys as they
+   are. Say that it takes effect in a new session, and that the probe should
+   run there.
+
+Without a gateway, an alias resolves only to Anthropic models, so a role on any
+other model always runs headless. If `implement` is one of them, warn the user
+that fixes would run headless and can't edit files without approval. Suggest
+putting `implement` on a Claude model, or running Claude Code behind a gateway
+that serves the model.
 
 Claude Code can prompt for or refuse reads outside the working directories.
 That includes svv-stack's own docs in the plugin cache and the files in

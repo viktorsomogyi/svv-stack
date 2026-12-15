@@ -73,7 +73,9 @@ confirmed. Create `~/.config/svv-stack/` if needed. The same answers always
 produce the same file.
 
 If your adapter's setup section names a way to let the harness read
-svv-stack's files without a prompt, offer it now.
+svv-stack's files without a prompt, offer it now. If it names a way to let
+the harness spawn more of the roles' models as normal subagents, such as
+mapping them to aliases, offer that too.
 
 ## 7. Sync the native agents
 
