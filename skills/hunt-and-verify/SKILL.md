@@ -7,7 +7,10 @@ description: Audit repositories, PRs or subsystems for real bugs using independe
 
 Read `<svv-stack>/docs/conventions.md` first. It defines the verbs this skill
 uses and points to the models file that maps each role to a model. Read
-[`workflow.md`](../../docs/workflow.md) too, for the `fix_floor` setting.
+[`workflow.md`](../../docs/workflow.md) too, for the `fix_floor` setting. Then
+read the harness adapter and the models file that `conventions.md` points to,
+and don't spawn anything before you have: together they say which model each
+spawn runs on. If a read fails, retry it another way.
 
 Find real bugs, minimize false positives, and account for unreviewed code. Default: balanced, read-only audit.
 

@@ -21,7 +21,9 @@ const MODELS_FILE = path.join(CONFIG_DIR, 'models.toml');
 // The skills folders install filled, per harness, so the per-user agents can
 // tell whether any install still uses them, wherever it is.
 const INSTALLS_FILE = path.join(CONFIG_DIR, 'installs.json');
-const READ_DIRS = [path.join(CLAUDE_HOME, 'plugins', 'cache', 'svv-stack'), CONFIG_DIR];
+// The installer's copy is where a local install reads svv-stack from, and the
+// plugin cache is where a marketplace install does.
+const READ_DIRS = [STABLE, path.join(CLAUDE_HOME, 'plugins', 'cache', 'svv-stack'), CONFIG_DIR];
 const PREFIX = 'svv-stack-';
 const MARKER = '.svv-stack-owned';
 const SHIPPED = ['bin', 'skills', 'agents', 'docs', 'licenses', 'plugin.json', '.claude-plugin', '.cursor-plugin', 'README.md', 'package.json'];

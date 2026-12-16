@@ -7,7 +7,10 @@ argument-hint: "[bug description]"
 # Fix a bug
 
 Read `<svv-stack>/docs/conventions.md` and `<svv-stack>/docs/workflow.md`
-first. They define the verbs and the optional workflow settings.
+first. They define the verbs and the optional workflow settings. Then read the
+harness adapter and the models file that `conventions.md` points to, and don't
+spawn anything before you have: together they say which model each spawn runs
+on. If a read fails, retry it another way.
 
 Work through the stages in order. Each either moves the fix forward or stops
 with a clear report. The stop points exist because a wrong or oversized fix

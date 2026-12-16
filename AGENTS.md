@@ -28,9 +28,12 @@ follows.
 
 ## Checks
 
-Before you commit, run `claude plugin validate .` if the `claude` CLI is
-installed, test `node bin/install.mjs install --dry-run` with `HOME` set to an
-empty folder, and grep the skills and agents for harness tool names and model IDs.
+Before you commit, run `npm test`, run `claude plugin validate .` if the
+`claude` CLI is installed, and test `node bin/install.mjs install --dry-run`
+with `HOME` set to an empty folder. `npm test` also greps the skills and agents
+for harness tool names and model IDs. When you change a skill, an agent, an
+adapter, or the generator, also run the harness scenarios in
+[`tests/README.md`](tests/README.md).
 
 ## Commits
 

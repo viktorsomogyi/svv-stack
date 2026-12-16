@@ -113,6 +113,11 @@ automatic invocation depends on the harness and agent.
   defaults until you run setup. The agents always go in your user config,
   whatever the scope. Claude Code and Cursor take the model on each spawn and
   need no generated agents.
+
+  Codex encrypts the brief it hands a spawned agent, and only OpenAI's models
+  can read it. So Codex gets agents only for roles on OpenAI models. The
+  others, such as a Claude model behind a gateway, run as `codex exec`
+  processes with the brief on standard input.
 - Records each skills folder it fills in `~/.config/svv-stack/installs.json`.
   `uninstall` keeps the agents while any recorded install still has
   svv-stack's skills, and `sync-agents` removes them once none does.
@@ -121,11 +126,14 @@ automatic invocation depends on the harness and agent.
 ### Claude Code read access
 
 Claude Code prompts before a skill reads a file outside your working
-directories, and svv-stack's docs live in the plugin cache. After it installs
-for Claude Code, the installer offers to add two folders to
+directories, and that includes svv-stack's own docs. After it installs for
+Claude Code, the installer offers to add three folders to
 `permissions.additionalDirectories` in `~/.claude/settings.json`:
 
-- `~/.claude/plugins/cache/svv-stack`, which covers every installed version.
+- `~/.svv-stack`, or `$SVV_STACK_HOME`: the installer's copy, which Claude Code
+  reads the plugin from.
+- `~/.claude/plugins/cache/svv-stack`, where a marketplace install keeps every
+  version.
 - `~/.config/svv-stack`, which holds the models and workflow files.
 
 Pass `--allow-reads` to skip the question, or make the change later:
@@ -201,7 +209,11 @@ agents/<name>.md            Agent definitions, with a role field instead of a mo
 docs/conventions.md         Neutral verbs that skills use
 docs/models.md              Roles, defaults, and the models file format
 docs/harness/<harness>.md   Per-harness adapters
+tests/unit/                 Offline tests for the installer, generator, and contracts
+tests/harness/              Scenarios that run the skills in each harness
 ```
+
+See [`tests/README.md`](tests/README.md) for how to run them.
 
 ## Credits
 

@@ -7,7 +7,9 @@ argument-hint: "[requirements or ticket]"
 # Review loop
 
 Read `<svv-stack>/docs/conventions.md` first. It defines the verbs this skill
-uses.
+uses. Then read the harness adapter and the models file that `conventions.md`
+points to, and don't spawn anything before you have: together they say which
+model each spawn runs on. If a read fails, retry it another way.
 
 Run review and fix rounds on `HEAD` until the requirements are met, then
 report what happened to every finding.

@@ -7,7 +7,10 @@ argument-hint: "[ISSUE-KEY-OR-URL]"
 # Deliver a bugfix
 
 Read `<svv-stack>/docs/conventions.md` and `<svv-stack>/docs/workflow.md`
-first. They define the verbs and the optional workflow settings.
+first. They define the verbs and the optional workflow settings. Then read the
+harness adapter and the models file that `conventions.md` points to, and don't
+spawn anything before you have: together they say which model each spawn runs
+on. If a read fails, retry it another way.
 
 This skill wraps the `fix-bug` skill with a ticket at the start and a pull
 request at the end. Keep a short running log for the final report: the

@@ -65,6 +65,12 @@ function userRoles(file) {
 
 // The same value one effort step higher, or null when there's no higher step:
 // the role is inherit, has no effort, or is already at the top of the ladder.
+// Codex hands spawn_agent's message to the child as an encrypted payload that
+// only OpenAI's models can read. A child on another provider's model would
+// start without its brief, so Codex gets no agent for such a model, and its
+// adapter runs that role headless instead.
+const codexCanBrief = (id) => /^(gpt-|o\d|codex-)/.test(id);
+
 function stepUp({ id, effort }) {
   if (!id || !effort || effort === LADDER[LADDER.length - 1]) return null;
   return { id, effort: LADDER[LADDER.indexOf(effort) + 1] };
@@ -230,9 +236,15 @@ export function syncAgents({ root, home, harnesses, modelsFile, dryRun, transfor
     const wanted = new Set();
     // Providers a role resolved through although opencode's list lacked them.
     const gaps = new Set();
+    // Codex agents skipped, by the model Codex can't brief.
+    const unbriefable = new Map();
     let written = 0;
     for (const spec of list) {
       const file = path.join(dir, spec.name + ext(harness));
+      if (harness === 'codex' && spec.value.id && !codexCanBrief(spec.value.id)) {
+        unbriefable.set(spec.value.id, [...(unbriefable.get(spec.value.id) || []), spec.name]);
+        continue;
+      }
       // In opencode a step-up copy only helps if the model has the higher
       // variant. Without one, the base agent is the best a stepped spawn gets.
       if (spec.base && harness === 'opencode') {
@@ -259,6 +271,9 @@ export function syncAgents({ root, home, harnesses, modelsFile, dryRun, transfor
       if (dryRun) continue;
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(file, content);
+    }
+    for (const [id, names] of unbriefable) {
+      console.log(`codex: no agents for ${names.join(', ')}, since Codex can't brief ${id} through spawn_agent. The adapter runs them headless.`);
     }
     for (const p of gaps) {
       console.warn(`opencode: opencode's model list lacks the ${p} models that the roles use, so svv-stack took them from ${catalog.file} and can't tell which effort levels they offer. Those agents use each role's effort as given.`);

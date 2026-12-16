@@ -7,7 +7,9 @@ argument-hint: "[pr-number]"
 # Code review
 
 Read `<svv-stack>/docs/conventions.md` first. It defines the verbs this skill
-uses.
+uses. Then read the harness adapter and the models file that `conventions.md`
+points to, and don't spawn anything before you have: together they say which
+model each spawn runs on. If a read fails, retry it another way.
 
 ## Step 1: Understand the change
 

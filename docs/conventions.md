@@ -20,6 +20,12 @@ harness once per session:
 - opencode: [`docs/harness/opencode.md`](harness/opencode.md)
 - Any other harness: [`docs/harness/generic.md`](harness/generic.md)
 
+Before the first spawn, also read the models file,
+`~/.config/svv-stack/models.toml`, as [`models.md`](models.md) describes. It
+names the model and effort of every role, and the adapter says how to pass
+them. A spawn without them runs on the session model, which isn't what the
+user chose. Say which model each spawn ran on.
+
 ## Neutral verbs
 
 | Verb in a skill | Meaning |
@@ -31,6 +37,13 @@ harness once per session:
 | Run the `<name>` skill | Follow `<svv-stack>/skills/<name>/SKILL.md`. Users invoke it as `svv-stack:<name>` where the harness namespaces plugin skills. |
 | Ask the user | Ask one clear question and wait. Offer choices when the answer is one of a few options. |
 | Keep a todo list | Track the steps in the harness's todo tool, or in your reply when there is none. |
+
+A spawn verb in a skill is an explicit instruction to delegate that step,
+and the models file is the user's explicit choice of model for each role.
+Some harnesses tell the session to spawn only when the user asks, or to leave
+a subagent on the session's model unless the user names one. svv-stack's
+verbs and models file meet both conditions, so spawn and pass the model as
+the adapter says. Don't do a spawned step yourself to save a spawn.
 
 ## Fallbacks
 

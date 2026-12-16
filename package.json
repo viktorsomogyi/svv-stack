@@ -6,6 +6,7 @@
   "bin": { "svv-stack": "bin/install.mjs" },
   "files": ["LICENSE", "bin", "skills", "agents", "docs", "licenses", "plugin.json", ".claude-plugin", ".cursor-plugin", "README.md"],
   "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test tests/unit/*.test.mjs", "test:harness": "node tests/harness/run.mjs" },
   "license": "MIT",
   "repository": "github:viktorsomogyi/svv-stack",
   "keywords": ["agent-skills", "claude-code", "codex", "opencode", "code-review"]

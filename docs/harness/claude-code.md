@@ -42,16 +42,18 @@ check the `env` block of the settings file too. Resolve a role's
    pass the alias. The session's environment names the current model of each
    family. A different version of the family, such as `claude-opus-5` while
    `opus` means `claude-opus-5-5`, doesn't match: go to step 3, and say that
-   the role runs headless to keep its exact version. If you can't tell which
-   model the alias means, pass it and say that the exact version is
-   unconfirmed.
+   the role runs headless to keep its exact version. Pass the effort as
+   `effort` too. If you can't tell which model the alias means, pass it and
+   say that the exact version is unconfirmed.
 3. Otherwise, the model needs a headless run. Give the brief the same paths
    and report shape you'd give an `Agent` call. A headless run has no
    `svv-stack:<name>` agent to load, so if the verb names an agent, put the
    body of `<svv-stack>/agents/<name>.md` at the top of the brief. Write the
    brief to a temporary file outside the repository, such as one from
-   `mktemp`, and pass it on standard input, never as a quoted argument. Then
-   run it in the background with the first of these that applies:
+   `mktemp`, and pass it on standard input, never as a quoted argument. Run
+   the command on its own, with literal paths, not chained with `&&` or `;`
+   and not through shell variables, so that permission rules can match it.
+   Run it in the background with the first of these that applies:
    - A Claude model, whose ID starts with `claude-`:
      `claude -p --model <model-id> < <brief-file>`, and read its output.
    - Any other model:
@@ -66,14 +68,20 @@ check the `env` block of the settings file too. Resolve a role's
 
    A headless run can't ask the user to approve an action, and doesn't share
    this session's permissions, so keep it to read-only work unless the user
-   approved edits for it. Don't run the `implementer` agent headless without
-   that approval: it has to edit files. Ask once per session. If the user
-   declines, spawn it with `model` omitted, and say that it ran on the session
-   model.
+   approved edits for it. Both CLIs start read-only or prompting, so an
+   approved edit run needs a flag: add `-s workspace-write` to `codex exec`,
+   and `--permission-mode acceptEdits` to `claude -p`. Don't run the
+   `implementer` agent headless without that approval: it has to edit files.
+   Ask once per session. If the user declines, spawn it with `model` omitted,
+   and say that it ran on the session model.
 4. If no CLI can run the model, omit `model` and say that the role ran on the
    session model.
 
 For an `inherit` value, omit `model` and `effort`.
+
+Only steps 1 and 2 pick an alias. Never choose one because it seems close to
+the role's model. The resolution holds for every spawn of the role, including
+later review rounds and spawns from a skill that another skill runs.
 
 A subagent can't spawn another subagent. svv-stack's skills spawn from the
 top-level session: `code-review`, for example, spawns its `code-reviewer` and
@@ -125,15 +133,20 @@ After the user confirms the roles:
    run there.
 
 Claude Code can prompt for or refuse reads outside the working directories.
-That includes svv-stack's own docs in the plugin cache and the files in
-`~/.config/svv-stack/`. Read `permissions.additionalDirectories` in
-`~/.claude/settings.json`, or in `$CLAUDE_CONFIG_DIR/settings.json` if that
-variable is set. If the list lacks the absolute path of either folder, offer to
-add it:
+That includes svv-stack's own docs and the files in `~/.config/svv-stack/`.
+Read `permissions.additionalDirectories` in `~/.claude/settings.json`, or in
+`$CLAUDE_CONFIG_DIR/settings.json` if that variable is set. If the list lacks
+the absolute path of one of these folders, offer to add it:
 
+- The folder Claude Code reads the plugin from, which `claude plugin list`
+  shows. For the npm installer, that's `~/.svv-stack`, or `$SVV_STACK_HOME`.
 - The plugin cache: `~/.claude/plugins/cache/svv-stack`, which covers every
-  installed version.
+  version a marketplace install keeps.
 - The config folder: `~/.config/svv-stack`.
+
+Read svv-stack's docs from the folder the plugin is read from, which is two
+folders above the running skill's `SKILL.md`. A plugin cache can also hold
+older versions, whose docs are out of date.
 
 Write absolute paths, not `~`. Change the settings file only if the user
 agrees, and keep its other keys as they are. The installer's
