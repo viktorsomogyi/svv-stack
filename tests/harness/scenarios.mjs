@@ -112,11 +112,10 @@ export function expectRoute(harness, { name, role, step, named }, ctx) {
   });
 
   if (harness === 'codex') {
-    // Codex can't brief another provider's model through spawn_agent, so the
-    // adapter runs those roles headless.
-    if (base.id && !/^(gpt-|o\d|codex-)/.test(base.id)) return want({ kind: 'headless', cli: OTHER_CLI, model: base.id, effort });
+    // Every role runs as a native agent that reads its brief from a side file.
+    // A step with no -up copy means the role has no higher effort to use.
     const hasUp = step && fs.existsSync(path.join(ctx.codexAgents, `svv-stack-${name}-up.toml`));
-    if (step && !hasUp) return want({ model: base.id, effort });
+    if (step && !hasUp) return want({ kind: 'native', agent: `svv-stack-${name}`, model: base.id });
     return want({ kind: 'native', agent: `svv-stack-${name}${hasUp ? '-up' : ''}`, model: base.id, effort });
   }
   if (harness === 'opencode') {

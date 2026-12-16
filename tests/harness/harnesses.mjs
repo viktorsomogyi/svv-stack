@@ -109,7 +109,9 @@ function codexRollouts(since) {
     const model = tcs.find((t) => t.model)?.model || null;
     const effort = tcs.find((t) => t.effort)?.effort || null;
     const done = rows.filter((r) => r.payload?.type === 'task_complete').map((r) => r.payload.last_agent_message || '');
-    return { id: meta.id, parent: meta.parent_thread_id, role: meta.agent_role || null, model, effort, reply: done.join('\n') };
+    // The approvals reviewer runs as a child too, marked as an `other` subagent.
+    const helper = Boolean(meta.source?.subagent?.other);
+    return { id: meta.id, parent: meta.parent_thread_id, role: meta.agent_role || null, helper, model, effort, reply: done.join('\n') };
   });
 }
 
@@ -127,7 +129,7 @@ const codex = {
     const rootId = (events.find((e) => e.type === 'thread.started') || {}).thread_id;
     const rollouts = codexRollouts(since);
     const spawns = [];
-    const children = (id) => rollouts.filter((r) => r.parent === id);
+    const children = (id) => rollouts.filter((r) => r.parent === id && !r.helper);
     const queue = children(rootId);
     while (queue.length) {
       const r = queue.shift();

@@ -114,10 +114,10 @@ automatic invocation depends on the harness and agent.
   whatever the scope. Claude Code and Cursor take the model on each spawn and
   need no generated agents.
 
-  Codex encrypts the brief it hands a spawned agent, and only OpenAI's models
-  can read it. So Codex gets agents only for roles on OpenAI models. The
-  others, such as a Claude model behind a gateway, run as `codex exec`
-  processes with the brief on standard input.
+  Codex seals the brief it hands a spawned agent, and other providers' models,
+  such as a Claude model behind a gateway, can't read it. So each Codex agent
+  first reads a plain-text copy that the coordinator writes to
+  `${TMPDIR:-/tmp}/svv-stack-briefs/<task name>.md`.
 - Records each skills folder it fills in `~/.config/svv-stack/installs.json`.
   `uninstall` keeps the agents while any recorded install still has
   svv-stack's skills, and `sync-agents` removes them once none does.

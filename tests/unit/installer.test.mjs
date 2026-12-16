@@ -85,28 +85,23 @@ test('models.toml values reach opencode and codex files', (t) => {
   assert.doesNotMatch(oc('verify'), /^model:/m);
   assert.doesNotMatch(oc('verify'), /^variant:/m);
   assert.match(oc('verify'), /^# No opencode provider serves ghost-model/m);
-  // Codex can't brief a model from another provider, so verify gets no agent.
-  assert.ok(!fs.existsSync(path.join(e.codexAgents, 'svv-stack-verify.toml')));
-  assert.match(r.stdout, /codex: no agents for svv-stack-verify, .*since Codex can't brief ghost-model/);
+  assert.match(cx('verify'), /^model = "ghost-model"$/m);
 });
 
-test('codex gets no agent for a model from another provider, and loses one it had', (t) => {
+test('every codex agent, on any model, reads its brief from the side file first', (t) => {
   const e = setup(t);
-  e.modelsToml({ ...allRoles('gpt-m1 high') });
-  assert.equal(e.run(['sync-agents', '--harness', 'codex']).status, 0);
-  const f = path.join(e.codexAgents, 'svv-stack-review-verifier.toml');
-  assert.ok(fs.existsSync(f));
   e.modelsToml({ ...allRoles('gpt-m1 high'), verify: 'claude-opus-5-5 high' });
   const r = e.run(['sync-agents', '--harness', 'codex']);
   assert.equal(r.status, 0, r.out);
-  assert.ok(!fs.existsSync(f));
-  assert.ok(!fs.existsSync(path.join(e.codexAgents, 'svv-stack-verify.toml')));
-  assert.ok(fs.existsSync(path.join(e.codexAgents, 'svv-stack-review.toml')));
-  assert.match(r.stdout, /codex: no agents for .*svv-stack-review-verifier.*, since Codex can't brief claude-opus-5-5/);
-  // An inherit role runs on the session model, which Codex can brief.
-  e.modelsToml({ ...allRoles('gpt-m1 high'), verify: 'inherit' });
-  assert.equal(e.run(['sync-agents', '--harness', 'codex']).status, 0);
-  assert.ok(fs.existsSync(f));
+  const files = names(e.codexAgents, '.toml');
+  assert.ok(files.includes('svv-stack-review-verifier.toml'));
+  for (const f of files) {
+    const text = read(e.codexAgents, f);
+    assert.match(text, /cat "\$\{TMPDIR:-\/tmp\}\/svv-stack-briefs\/<name>\.md"/, f);
+    // The side-file note comes first, before the agent's own instructions.
+    assert.match(text, /developer_instructions = (''')?\n?"?Codex can seal your task message/, f);
+  }
+  assert.match(read(e.codexAgents, 'svv-stack-review-verifier.toml'), /^model = "claude-opus-5-5"$/m);
 });
 
 test('opencode clamps xhigh to the highest variant the model has, with a warning', (t) => {
