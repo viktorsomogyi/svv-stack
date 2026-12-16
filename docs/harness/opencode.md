@@ -46,7 +46,17 @@ of the prompt if the verb names one, and say that the role ran on the session
 model.
 
 An agent fixes its effort, so a spawn one step higher or lower can't use it.
-For a stepped spawn, run the model headless with
+For the `<name>` agent one step higher, on its own role, check for
+`~/.config/opencode/agents/svv-stack-<name>-up.md`. `sync-agents` writes that
+copy, at the higher effort, for each agent a skill steps, but only when the
+model has a higher variant:
+
+- If the copy exists, spawn `svv-stack-<name>-up`.
+- If it doesn't, the model has no higher effort. Spawn `svv-stack-<name>`, and
+  say that the step had no higher effort to use. Don't run it headless.
+
+For any other stepped spawn, such as a plain role or a step lower, run the
+model headless with
 `opencode run -m <provider>/<model-id>#<stepped effort> < <brief-file>`, in the
 background, taking `<provider>` from the role's agent file. Write the brief to
 a temporary file outside the repository, such as one from `mktemp`, and pass it

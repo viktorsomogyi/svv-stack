@@ -2,6 +2,7 @@
 name: implementer
 description: Makes one code change from a brief, such as a reproducing test, a bug fix, or a round of review fixes, inside the chosen approach and scope. Runs the tests it names and reports what changed. The fix-bug and review-loop skills spawn it for every code change; it never commits.
 role: implement
+step-up: true
 ---
 
 # Implementer

@@ -27,27 +27,41 @@ the tool schema rejects.
 ## Models
 
 The `Agent` tool's `model` field takes only the aliases `opus`, `sonnet`,
-`haiku`, and `fable`. When a custom endpoint is set, each alias resolves to the model ID in
-its `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` environment variable. Resolve a role's
+`haiku`, and `fable`. Each alias resolves to the model ID in its
+`ANTHROPIC_DEFAULT_<ALIAS>_MODEL` environment variable when one is set, with or
+without a gateway, and otherwise to Claude Code's current model for that
+family. Run `printenv | grep ANTHROPIC_DEFAULT_` to read the variables, and
+check the `env` block of the settings file too. Resolve a role's
 `<model-id> <effort>` value in this order:
 
 1. If an `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` value matches the model ID, pass
    that alias as `model` and the effort as `effort`. Ignore a bracketed suffix
-   such as `[1m]` when you compare. Run `printenv | grep ANTHROPIC_DEFAULT_` to
-   read the values.
-2. If the ID starts with the alias name, such as `claude-opus-5-5` for `opus`,
-   and no variable is set for that alias, pass the alias.
+   such as `[1m]` when you compare.
+2. If no variable is set for the alias of the model's family, such as `opus`
+   for `claude-opus-5-5`, and the model ID is that family's current model,
+   pass the alias. The session's environment names the current model of each
+   family. A different version of the family, such as `claude-opus-5` while
+   `opus` means `claude-opus-5-5`, doesn't match: go to step 3, and say that
+   the role runs headless to keep its exact version. If you can't tell which
+   model the alias means, pass it and say that the exact version is
+   unconfirmed.
 3. Otherwise, the model needs a headless run. Give the brief the same paths
    and report shape you'd give an `Agent` call. A headless run has no
    `svv-stack:<name>` agent to load, so if the verb names an agent, put the
    body of `<svv-stack>/agents/<name>.md` at the top of the brief. Write the
    brief to a temporary file outside the repository, such as one from
    `mktemp`, and pass it on standard input, never as a quoted argument. Then
-   run it in the background:
-   - An OpenAI-family model:
+   run it in the background with the first of these that applies:
+   - A Claude model, whose ID starts with `claude-`:
+     `claude -p --model <model-id> < <brief-file>`, and read its output.
+   - Any other model:
      `codex exec -m <model-id> -c model_reasoning_effort=<effort> -o <result-file> - < <brief-file>`,
-     then read `<result-file>`.
-   - A Claude model: `claude -p --model <model-id> < <brief-file>`, and read
+     then read `<result-file>`. Codex sends any model ID to the provider in
+     its config, so this works for every model that provider serves, not only
+     OpenAI's.
+   - If `codex` isn't installed, or its provider doesn't serve the model, and
+     `opencode models` lists it as `<provider>/<model-id>`:
+     `opencode run -m <provider>/<model-id>#<effort> < <brief-file>`, and read
      its output.
 
    A headless run can't ask the user to approve an action, and doesn't share
@@ -56,7 +70,7 @@ its `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` environment variable. Resolve a role's
    that approval: it has to edit files. Ask once per session. If the user
    declines, spawn it with `model` omitted, and say that it ran on the session
    model.
-4. If neither CLI is available, omit `model` and say that the role ran on the
+4. If no CLI can run the model, omit `model` and say that the role ran on the
    session model.
 
 For an `inherit` value, omit `model` and `effort`.
@@ -78,34 +92,37 @@ and mark it `unverified`. Offer the probe in the setup skill to check it.
 ### Map the roles' models to aliases
 
 A role whose model no alias resolves to runs headless, with the limits in
-step 3 of the Models section. Behind a gateway, an alias can resolve to any
-model the gateway serves, so a mapping keeps those roles in normal subagents.
-Claude Code runs behind a gateway when `ANTHROPIC_BASE_URL` is set, in the
-environment or in the `env` block of the settings file.
+step 3 of the Models section. Setting an alias's variable keeps such a role in
+a normal subagent. Without a gateway, a variable can name any Claude model,
+such as an older version a role pins. Behind a gateway, it can name any model
+the gateway serves. Claude Code runs behind a gateway when
+`ANTHROPIC_BASE_URL` is set, in the environment or in the `env` block of the
+settings file.
 
-With a gateway, after the user confirms the roles:
+After the user confirms the roles:
 
-1. List the distinct models the roles use, and which roles use each.
-2. Propose an alias for each model, at most four. Give the first alias to the
-   model of `implement`, because its work needs edits that a headless run
-   can't make without approval. Then cover the models of the roles that run
-   most often, such as `review` and `verify`. Put a Claude model on its own
-   family's alias where you can, such as `claude-opus-5-5` on `opus`. Keep an
-   alias the settings file already maps unless the user agrees to change it.
+1. List the distinct models the roles use, which roles use each, and which
+   ones step 1 or 2 of the Models section already resolves to an alias.
+2. For the rest, propose an alias each, at most four aliases in all. Without a
+   gateway, only Claude models can get one. Give the first alias to the model
+   of `implement`, because its work needs edits that a headless run can't make
+   without approval. Then cover the models of the roles that run most often,
+   such as `review` and `verify`. Put a Claude model on its own family's
+   alias where you can, such as `claude-opus-5` on `opus`. Keep an alias the
+   settings file already maps unless the user agrees to change it. If two
+   roles want different versions of one family, give the alias to one and
+   say which runs headless.
 3. Name each model left without an alias and the roles that stay headless.
-   Prefer read-only roles, such as `explore` or `inventory`, for those.
+   Prefer read-only roles, such as `explore` or `inventory`, for those. If
+   `implement` is one of them, warn the user that fixes would run headless
+   and can't edit files without approval, and suggest putting `implement` on
+   a model an alias can reach.
 4. Say that a mapping changes the alias everywhere in Claude Code, including
    `/model` and Claude Code's built-in subagents.
 5. If the user accepts, write each mapping as `ANTHROPIC_DEFAULT_<ALIAS>_MODEL`
    in the `env` block of the settings file, and keep its other keys as they
    are. Say that it takes effect in a new session, and that the probe should
    run there.
-
-Without a gateway, an alias resolves only to Anthropic models, so a role on any
-other model always runs headless. If `implement` is one of them, warn the user
-that fixes would run headless and can't edit files without approval. Suggest
-putting `implement` on a Claude model, or running Claude Code behind a gateway
-that serves the model.
 
 Claude Code can prompt for or refuse reads outside the working directories.
 That includes svv-stack's own docs in the plugin cache and the files in

@@ -14,6 +14,9 @@ follows.
   `docs/models.md`. If no role fits, add one there.
 - Agent files carry `name`, `description`, and `role` in their frontmatter.
   Don't add a `model` field.
+- Add `step-up: true` to an agent's frontmatter when a skill spawns it one
+  step higher. `sync-agents` then writes a copy at the higher effort for the
+  harnesses whose agent files fix the effort.
 - Refer to other svv-stack skills by bare name, such as "run the `code-review`
   skill." The harness adds the `svv-stack:` namespace.
 - Keep each skill's `name` field equal to its folder name.

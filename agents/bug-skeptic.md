@@ -2,6 +2,7 @@
 name: bug-skeptic
 description: Adversarial verifier for one bug claim. Tries to refute it against the code, quotes the first real caller that reaches it, and derives its severity from its preconditions. The hunt-and-verify skill spawns one per candidate; it also works alone on a single bug report.
 role: verify
+step-up: true
 ---
 
 # Bug skeptic

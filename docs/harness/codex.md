@@ -50,7 +50,16 @@ The `install` and `setup` steps run `sync-agents`. If `spawn_agent` rejects an
 session, pass the role's model as `model` and its effort as `reasoning_effort`
 if `spawn_agent` lists the model. Otherwise use the `codex exec` fallback.
 
-An agent role fixes its model and effort. For a spawn one step higher or lower,
+An agent role fixes its model and effort. For the `<name>` agent one step
+higher, on its own role, check for `~/.codex/agents/svv-stack-<name>-up.toml`,
+or the same file under `$CODEX_HOME/agents/`. `sync-agents` writes that copy,
+at the higher effort, for each agent a skill steps:
+
+- If the copy exists, spawn it with `agent_type: "svv-stack-<name>-up"`.
+- If it doesn't, the role is already at `xhigh` or is `inherit`. Spawn
+  `svv-stack-<name>`, and say that the step had no higher effort to use.
+
+For any other spawn one step higher or lower, such as a plain role,
 call `spawn_agent` without `agent_type`, with the role's model as `model` and
 the stepped effort as `reasoning_effort`, if `spawn_agent` lists that model.
 Otherwise use the `codex exec` fallback with the stepped effort. Put the

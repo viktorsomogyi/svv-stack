@@ -63,6 +63,13 @@ function userRoles(file) {
   return roles;
 }
 
+// The same value one effort step higher, or null when there's no higher step:
+// the role is inherit, has no effort, or is already at the top of the ladder.
+function stepUp({ id, effort }) {
+  if (!id || !effort || effort === LADDER[LADDER.length - 1]) return null;
+  return { id, effort: LADDER[LADDER.indexOf(effort) + 1] };
+}
+
 function parseValue(value) {
   if (value === 'inherit') return { id: null, effort: null };
   const [id, effort] = value.trim().split(/\s+/);
@@ -78,7 +85,13 @@ function namedAgents(root) {
       const text = fs.readFileSync(path.join(dir, n), 'utf8');
       const fm = text.match(/^---\n([\s\S]*?)\n---\n/);
       const field = (k) => fm?.[1].match(new RegExp(`^${k}:\\s*(.*)$`, 'm'))?.[1].trim().replace(/^(["'])(.*)\1$/, '$2');
-      return { name: field('name') || n.slice(0, -3), description: field('description') || '', role: field('role'), body: fm ? text.slice(fm[0].length).trim() : text.trim() };
+      return {
+        name: field('name') || n.slice(0, -3),
+        description: field('description') || '',
+        role: field('role'),
+        stepUp: field('step-up') === 'true',
+        body: fm ? text.slice(fm[0].length).trim() : text.trim(),
+      };
     });
 }
 
@@ -113,7 +126,14 @@ function opencodeCatalog(home) {
     notes.push(`Couldn't parse ${file}: ${e.message}`);
   }
   const preferred = typeof config.model === 'string' ? config.model.split('/')[0] : null;
-  const listed = listedModels(home);
+  // opencode's list sometimes comes back without providers the config defines,
+  // for a while after its service starts or reloads. Ask again before giving up.
+  const configured = Object.keys(config.provider || {});
+  let listed = listedModels(home);
+  for (let tries = 0; tries < 2 && listed.models && configured.some((p) => !listed.models.some((m) => m.provider === p)); tries++) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+    listed = listedModels(home);
+  }
   if (listed.error) notes.push(`${listed.error}. Used only the models ${file} configures, with each role's effort as the variant.`);
   const models = listed.models || [];
   const seen = new Set(models.map((m) => `${m.provider}/${m.id}`));
@@ -181,7 +201,20 @@ function specs(root, modelsFile, transform) {
   }
   for (const a of namedAgents(root)) {
     if (defaults.has(a.name)) throw new Error(`Agent ${a.name} has the same name as a role.`);
-    out.push({ name: PREFIX + a.name, description: a.description, value: value(a.role), body: transform(a.body) });
+    const base = value(a.role);
+    out.push({ name: PREFIX + a.name, description: a.description, value: base, body: transform(a.body) });
+    // A skill spawns this agent one step higher, which an agent file can't
+    // express, so it gets a copy at the higher effort.
+    const up = a.stepUp && stepUp(base);
+    if (up) {
+      out.push({
+        name: `${PREFIX}${a.name}-up`,
+        description: `${PREFIX}${a.name}, one effort step higher. Spawn it only when a skill asks for the ${a.name} agent one step higher.`,
+        value: up,
+        base,
+        body: transform(a.body),
+      });
+    }
   }
   return { specs: out, source: chosen ? modelsFile : `the defaults in docs/models.md (${modelsFile} is missing)` };
 }
@@ -200,6 +233,19 @@ export function syncAgents({ root, home, harnesses, modelsFile, dryRun, transfor
     let written = 0;
     for (const spec of list) {
       const file = path.join(dir, spec.name + ext(harness));
+      // In opencode a step-up copy only helps if the model has the higher
+      // variant. Without one, the base agent is the best a stepped spawn gets.
+      if (spec.base && harness === 'opencode') {
+        const up = resolveOpencode(spec.value, catalog);
+        if (!up.model || !up.pick.variants) {
+          console.log(`opencode ${spec.name}: no copy, since opencode didn't say which efforts ${up.model || spec.value.id} offers.`);
+          continue;
+        }
+        if (up.variant === resolveOpencode(spec.base, catalog).variant) {
+          console.log(`opencode ${spec.name}: no copy, since ${up.model} has no effort above ${spec.base.effort}.`);
+          continue;
+        }
+      }
       wanted.add(file);
       if (fs.existsSync(file) && !ownedFile(file)) {
         console.warn(`Skip ${file}: it exists and svv-stack didn't create it.`);
@@ -217,7 +263,7 @@ export function syncAgents({ root, home, harnesses, modelsFile, dryRun, transfor
     for (const p of gaps) {
       console.warn(`opencode: opencode's model list lacks the ${p} models that the roles use, so svv-stack took them from ${catalog.file} and can't tell which effort levels they offer. Those agents use each role's effort as given.`);
     }
-    console.log(`${dryRun ? 'Would write' : 'Wrote'} ${written} of ${list.length} ${harness} agents in ${dir}, from ${source}`);
+    console.log(`${dryRun ? 'Would write' : 'Wrote'} ${written} of ${wanted.size} ${harness} agents in ${dir}, from ${source}`);
     for (const file of ownedFiles(harness, home)) {
       if (wanted.has(file)) continue;
       console.log(`${dryRun ? 'Would remove' : 'Remove'} ${file}`);
