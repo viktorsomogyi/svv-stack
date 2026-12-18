@@ -24,30 +24,39 @@ path. Where a skill says `svv-stack:<name>`, the installed skill is
 
 The `subagent` tool takes no model field. A subagent's model comes from its
 agent definition. The installer's `sync-agents` command writes one agent per
-role and one per svv-stack agent to `~/.config/opencode/agents/`, from the
+role and one per svv-stack agent to the `agents/` folder of opencode's config
+folder, `$XDG_CONFIG_HOME/opencode/` or else `~/.config/opencode/`, from the
 models file:
 
 - `svv-stack-<role>.md` for each role in [`models.md`](../models.md).
 - `svv-stack-<name>.md` for each agent in `<svv-stack>/agents/`, on the model
   of its `role`.
 
-Each file sets `model` to `<provider>/<model-id>` and `variant` to the role's
-effort. `sync-agents` takes the provider from the models opencode lists,
-and prefers the provider of the `model` in `opencode.json`. If the model has no
-variant for that effort, it uses the nearest lower one. If no provider serves
-the model, or the role is `inherit`, the file sets no model, and the agent runs
-on the session model. The file's comments say which of these applied.
+Each file sets `model` to `<provider>/<model-id>#<variant>`, with the role's
+effort as the variant. `sync-agents` takes the provider from the models
+opencode lists when asked from the home folder, and prefers the provider of
+the `model` in the global config: `config.json`, `opencode.json`, and
+`opencode.jsonc`, where a later file wins. A provider that only a project's
+config defines isn't seen, because the agents are per user. If the model has
+no variant for that effort, it uses the nearest lower one. If no provider
+serves the model, or the role is `inherit`, the file sets no model, and the
+agent runs on the session model. The file's comments say which of these
+applied.
 
-The `install` and `setup` steps run `sync-agents`. If `subagent` reports that an
-`svv-stack-` agent doesn't exist, tell the user once to run
-`npx @viktorsomogyi/svv-stack sync-agents` and start a new session. For this
-session, spawn the built-in `general` subagent, put the agent's body at the top
-of the prompt if the verb names one, and say that the role ran on the session
-model.
+The files of `read-only` roles and of agents with `read-only: true` also deny
+the `edit` permission, so those agents can't write or patch files. Their shell
+access stays as the user's config sets it.
+
+The `install` and `setup` steps run `sync-agents`. opencode reloads agents as
+soon as their files change, so the current session sees the result. If
+`subagent` reports that an `svv-stack-` agent doesn't exist, tell the user once
+to run `npx @viktorsomogyi/svv-stack sync-agents`. Until it has run, spawn the
+built-in `general` subagent, put the agent's body at the top of the prompt if
+the verb names one, and say that the role ran on the session model.
 
 An agent fixes its effort, so a spawn one step higher or lower can't use it.
 For the `<name>` agent one step higher, on its own role, check for
-`~/.config/opencode/agents/svv-stack-<name>-up.md`. `sync-agents` writes that
+`svv-stack-<name>-up.md` in the agents folder. `sync-agents` writes that
 copy, at the higher effort, for each agent a skill steps, but only when the
 model has a higher variant:
 
@@ -75,10 +84,10 @@ fallback in [`conventions.md`](../conventions.md) and say that the step ran
 inline. Setting `experimental.subagent_depth` in `opencode.json` raises the
 limit.
 
-To report which model an agent ran on, read the `model` and `variant` fields
-of its file in `~/.config/opencode/agents/`. Don't report the models file's
-value without checking: the agent file can differ from it, such as when no
-provider serves the model.
+To report which model an agent ran on, read the `model` field of its file in
+the agents folder: the part after `#` is the effort. Don't report the models
+file's value without checking: the agent file can differ from it, such as when
+no provider serves the model.
 
 ## setup
 
@@ -86,9 +95,9 @@ List the model IDs from the providers in the user's opencode config, and treat
 them as `listed`. Run `opencode models` if it exists. If neither gives a list,
 ask the user to paste IDs and mark them `unverified`.
 
-The new models file takes effect in new sessions, after `sync-agents`
-regenerates the agents. opencode loads agents when a session starts, so probe a
-role headless instead of through its agent:
+The new models file takes effect once `sync-agents` regenerates the agents.
+opencode reloads them right away, so probe a role through its agent, or
+headless with
 `opencode run -m <provider>/<model-id>#<effort> "Reply with the word ok."`.
 
 ## Paths
@@ -96,5 +105,6 @@ role headless instead of through its agent:
 | Neutral | opencode |
 | --- | --- |
 | Always-applied instructions | `AGENTS.md`. |
-| Skills | `~/.config/opencode/skills/` and `.opencode/skills/`. |
-| Agents | `~/.config/opencode/agents/` and `.opencode/agents/`. svv-stack generates its agents in the first. |
+| Config folder | `$XDG_CONFIG_HOME/opencode/` if set, otherwise `~/.config/opencode/`. |
+| Skills | `skills/` in the config folder, and `.opencode/skills/`. |
+| Agents | `agents/` in the config folder, and `.opencode/agents/`. svv-stack generates its agents in the first. |

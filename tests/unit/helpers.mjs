@@ -24,7 +24,7 @@ export function frontmatter(text) {
 
 export function repoRoles() {
   const text = read(REPO, 'docs', 'models.md');
-  return [...text.matchAll(/^\| `([a-z-]+)` \| (.+?) \| `([^`]+)` \|$/gm)].map((m) => m[1]);
+  return [...text.matchAll(/^\| `([a-z-]+)` \| (.+?) \| (read-only|edits) \| `([^`]+)` \|$/gm)].map((m) => m[1]);
 }
 
 export function repoAgents() {

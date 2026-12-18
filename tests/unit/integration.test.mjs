@@ -30,6 +30,9 @@ test('opencode loads the generated agents', { skip: !onRealPath('opencode') && '
   assert.deepEqual(byId['svv-stack-implement'].model, { id: 'gpt-m1', providerID: 'p1', variant: 'high' });
   assert.deepEqual(byId['svv-stack-implementer'].model, { id: 'gpt-m1', providerID: 'p1', variant: 'high' });
   assert.ok(!byId['svv-stack-review'].model);
+  const deniesEdit = (id) => byId[id].permissions?.some((p) => p.action === 'edit' && p.resource === '*' && p.effect === 'deny');
+  for (const id of ['svv-stack-review', 'svv-stack-code-reviewer', 'svv-stack-review-verifier', 'svv-stack-bug-hunter']) assert.ok(deniesEdit(id), `${id} can edit`);
+  for (const id of ['svv-stack-implement', 'svv-stack-implementer', 'svv-stack-verify', 'svv-stack-bug-skeptic']) assert.ok(!deniesEdit(id), `${id} can't edit`);
 });
 
 test('codex lists the generated agents', { skip: !onRealPath('codex') && 'codex not on PATH', timeout: 60000 }, (t) => {

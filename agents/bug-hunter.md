@@ -2,6 +2,7 @@
 name: bug-hunter
 description: Read-only bug hunter for one slice of a codebase. Traces reachable failures from real callers and returns concrete bug candidates with evidence, plus what it did and didn't review. The hunt-and-verify skill spawns one per slice.
 role: explore
+read-only: true
 ---
 
 # Bug hunter

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import { NATIVE, countAgents, removeAgents, syncAgents } from './native-agents.mjs';
+import { NATIVE, countAgents, opencodeDir, removeAgents, syncAgents } from './native-agents.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = os.homedir();
@@ -92,7 +92,7 @@ function pickHarnesses(spec) {
   const found = [];
   if (onPath('claude')) found.push('claude');
   if (onPath('codex') || fs.existsSync(path.join(HOME, '.codex'))) found.push('codex');
-  if (onPath('opencode') || fs.existsSync(path.join(HOME, '.config', 'opencode'))) found.push('opencode');
+  if (onPath('opencode') || fs.existsSync(opencodeDir(HOME))) found.push('opencode');
   if (!found.length) fail('No supported harness found. Pass --harness claude|codex|opencode.');
   return found;
 }
@@ -100,7 +100,7 @@ function pickHarnesses(spec) {
 function skillsDir(harness, scope) {
   const project = scope !== 'user';
   if (harness === 'codex') return project ? path.join(process.cwd(), '.agents', 'skills') : path.join(HOME, '.agents', 'skills');
-  return project ? path.join(process.cwd(), '.opencode', 'skills') : path.join(HOME, '.config', 'opencode', 'skills');
+  return project ? path.join(process.cwd(), '.opencode', 'skills') : path.join(opencodeDir(HOME), 'skills');
 }
 
 const owned = (dir) => fs.existsSync(path.join(dir, MARKER));

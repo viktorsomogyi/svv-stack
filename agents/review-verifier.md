@@ -2,6 +2,7 @@
 name: review-verifier
 description: Independent checker for code-review findings. Checks each finding against the code in the diff range, keeps the ones that hold up, and drops the rest with a reason. The code-review skill spawns one per review, after its code-reviewer agent.
 role: verify
+read-only: true
 ---
 
 # Review verifier

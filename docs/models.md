@@ -46,29 +46,33 @@ role on the session model.
 Codex and opencode take a subagent's model from its agent definition, not from
 the spawn call. For them, svv-stack generates one agent per role and one per
 svv-stack agent from this file. `svv-stack:setup` regenerates them. If you edit
-the file by hand, run `npx @viktorsomogyi/svv-stack sync-agents`, then start a
-new session.
+the file by hand, run `npx @viktorsomogyi/svv-stack sync-agents`. opencode
+reloads the agents as soon as they change. Codex needs a new session.
 
 ## Roles
 
-| Role | Work | Default |
-| --- | --- | --- |
-| `implement` | Writes code and tests from a brief: reproducing tests, fixes, and review-round fixes. | `claude-opus-5-5 medium` |
-| `review` | Reviews a diff and reports findings. Use a strong model. | `claude-opus-5-5 high` |
-| `verify` | Checks another agent's findings or claims against the code and tries to refute them. Use a strong model. | `claude-opus-5-5 high` |
-| `explore` | Breadth-first, read-only discovery that returns candidates with evidence, such as routine bug hunts and codebase sweeps. | `claude-sonnet-5-5 medium` |
-| `investigate` | Deep, read-only discovery in complex or high-risk code. Use the most capable model. | `claude-fable-5-2 high` |
-| `cleanup` | Mechanical edits to a diff or a set of files, such as stripping comments. | `claude-opus-5-5 medium` |
-| `inventory` | Read-only bookkeeping, such as building file inventories and merging duplicate findings. Use a cheap model. | `claude-haiku-5-5 high` |
+| Role | Work | Access | Default |
+| --- | --- | --- | --- |
+| `implement` | Writes code and tests from a brief: reproducing tests, fixes, and review-round fixes. | edits | `claude-opus-5-5 medium` |
+| `review` | Reviews a diff and reports findings. Use a strong model. | read-only | `claude-opus-5-5 high` |
+| `verify` | Checks another agent's findings or claims against the code and tries to refute them. Use a strong model. | edits | `claude-opus-5-5 high` |
+| `explore` | Breadth-first, read-only discovery that returns candidates with evidence, such as routine bug hunts and codebase sweeps. | read-only | `claude-sonnet-5-5 medium` |
+| `investigate` | Deep, read-only discovery in complex or high-risk code. Use the most capable model. | read-only | `claude-fable-5-2 high` |
+| `cleanup` | Mechanical edits to a diff or a set of files, such as stripping comments. | edits | `claude-opus-5-5 medium` |
+| `inventory` | Read-only bookkeeping, such as building file inventories and merging duplicate findings. Use a cheap model. | read-only | `claude-haiku-5-5 high` |
 
 `review` and `verify` are separate roles so that the work can run on different
 models. The same model that wrote a finding tends to confirm it. Where you can
 route roles to more than one provider, put `review` and `verify` on different
 ones. If you use only one provider, both default to the same model.
 
+`Access` says whether the role's work may modify files. Where a harness can
+enforce it, `sync-agents` denies the edit tools to a `read-only` role's agent.
+
 To add a role, add a row here and bump the `# defaults` version in this file.
 Reference the role from the skill that needs it. Keep the row's shape:
-`sync-agents` reads each role's name, work, and default from this table.
+`sync-agents` reads each role's name, work, access, and default from this
+table.
 
 ## Budgets
 

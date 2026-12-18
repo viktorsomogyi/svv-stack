@@ -2,6 +2,7 @@
 name: code-reviewer
 description: Read-only reviewer for one diff. Reviews it for correctness, consistency, design, security, and tests, and returns candidate findings with locations and evidence. The code-review skill spawns one per review, and its review-verifier agent checks the findings.
 role: review
+read-only: true
 ---
 
 # Code reviewer
@@ -39,9 +40,9 @@ can't tie to a location.
 
 ### Design and maintainability
 
-- Run the `software-design` skill in review mode with the purpose, base, and
-  diff range from your brief. Include its cross-module assessment, and report
-  its candidate findings with the others.
+- Run the `svv-stack:software-design` skill in review mode with the purpose,
+  base, and diff range from your brief. Include its cross-module assessment,
+  and report its candidate findings with the others.
 - Obvious performance issues, such as N+1 queries or blocking calls.
 
 ### Security
@@ -71,6 +72,6 @@ across all categories. For each finding, give:
 - **Evidence**: the code, caller, or test that shows it, as `file:line`
 - **Recommendation**: how to fix it
 
-Then give the short module-structure assessment from `software-design`, even
-if it has no actionable findings. End with what you reviewed and anything in
-the diff you didn't, with the reason.
+Then give the short module-structure assessment from
+`svv-stack:software-design`, even if it has no actionable findings. End with
+what you reviewed and anything in the diff you didn't, with the reason.

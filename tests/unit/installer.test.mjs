@@ -71,8 +71,8 @@ test('models.toml values reach opencode and codex files', (t) => {
   const oc = (n) => read(e.opencodeAgents, `svv-stack-${n}.md`);
   const cx = (n) => read(e.codexAgents, `svv-stack-${n}.toml`);
   for (const n of ['implement', 'implementer']) {
-    assert.match(oc(n), /^model: p1\/gpt-m1$/m);
-    assert.match(oc(n), /^variant: high$/m);
+    assert.match(oc(n), /^model: p1\/gpt-m1#high$/m);
+    assert.doesNotMatch(oc(n), /^variant:/m);
     assert.match(cx(n), /^model = "gpt-m1"$/m);
     assert.match(cx(n), /^model_reasoning_effort = "high"$/m);
   }
@@ -111,7 +111,7 @@ test('opencode clamps xhigh to the highest variant the model has, with a warning
   const r = e.run(['sync-agents', '--harness', 'opencode']);
   assert.equal(r.status, 0, r.out);
   const f = read(e.opencodeAgents, 'svv-stack-implement.md');
-  assert.match(f, /^variant: high$/m);
+  assert.match(f, /^model: p1\/gpt-m1#high$/m);
   assert.match(r.stderr, /no xhigh variant/);
   assert.ok(!fs.existsSync(path.join(e.opencodeAgents, 'svv-stack-implementer-up.md')));
 });
@@ -123,12 +123,60 @@ test('opencode prefers the provider of the model in opencode.json', (t) => {
   e.modelsToml({ implement: 'gpt-m1 medium' });
   const r = e.run(['sync-agents', '--harness', 'opencode']);
   assert.equal(r.status, 0, r.out);
-  assert.match(read(e.opencodeAgents, 'svv-stack-implement.md'), /^model: p2\/gpt-m1$/m);
+  assert.match(read(e.opencodeAgents, 'svv-stack-implement.md'), /^model: p2\/gpt-m1#medium$/m);
   // Without a preference it picks deterministically (first by name) and says so.
   e.opencodeJson({ provider: { p1: { models: {} }, p2: { models: {} } } });
   const r2 = e.run(['sync-agents', '--harness', 'opencode']);
-  assert.match(read(e.opencodeAgents, 'svv-stack-implement.md'), /^model: p1\/gpt-m1$/m);
+  assert.match(read(e.opencodeAgents, 'svv-stack-implement.md'), /^model: p1\/gpt-m1#medium$/m);
   assert.match(r2.stderr, /Providers p1, p2 all serve gpt-m1/);
+});
+
+test('opencode reads a V2 config: providers, and model as an object', (t) => {
+  const e = setup(t);
+  e.opencodeJson({ model: { providerID: 'p2', model: 'other' }, providers: { p1: { models: {} }, p2: { models: { m3: {} } } } });
+  e.list([model('p1', 'gpt-m1'), model('p2', 'gpt-m1')]);
+  e.modelsToml({ implement: 'gpt-m1 medium', review: 'm3 high' });
+  const r = e.run(['sync-agents', '--harness', 'opencode']);
+  assert.equal(r.status, 0, r.out);
+  assert.match(read(e.opencodeAgents, 'svv-stack-implement.md'), /^model: p2\/gpt-m1#medium$/m);
+  assert.doesNotMatch(r.stderr, /Providers p1, p2 all serve gpt-m1/);
+  // m3 is only in the config's providers, not in opencode's list.
+  assert.match(read(e.opencodeAgents, 'svv-stack-review.md'), /^model: p2\/m3#high$/m);
+});
+
+test('opencode reads opencode.jsonc under XDG_CONFIG_HOME, comments and all', (t) => {
+  const e = setup(t);
+  const xdg = e.mkdir('xdg');
+  fs.mkdirSync(path.join(xdg, 'opencode'));
+  fs.writeFileSync(
+    path.join(xdg, 'opencode', 'opencode.jsonc'),
+    '{\n  // the default\n  "model": "p2/other", /* "p1/other" */\n  "provider": { "p1": { "models": {} }, "p2": { "models": { "m3": {}, }, }, },\n  "url": "http://x//y", "note": "a,} /* b */ c,]",\n}\n',
+  );
+  e.list([model('p1', 'gpt-m1'), model('p2', 'gpt-m1')]);
+  e.modelsToml({ implement: 'gpt-m1 medium', review: 'm3 high' });
+  const r = e.run(['sync-agents', '--harness', 'opencode'], { env: { XDG_CONFIG_HOME: xdg } });
+  assert.equal(r.status, 0, r.out);
+  const dir = path.join(xdg, 'opencode', 'agents');
+  assert.match(read(dir, 'svv-stack-implement.md'), /^model: p2\/gpt-m1#medium$/m);
+  assert.match(read(dir, 'svv-stack-review.md'), /^model: p2\/m3#high$/m);
+  assert.doesNotMatch(r.stderr, /Couldn't parse/);
+  assert.ok(!fs.existsSync(e.opencodeAgents));
+});
+
+test('opencode agents of read-only roles and agents deny edits; the others keep them', (t) => {
+  const e = setup(t);
+  basicOpencode(e);
+  e.modelsToml(allRoles('gpt-m1 medium'));
+  const r = e.run(['sync-agents', '--harness', 'opencode']);
+  assert.equal(r.status, 0, r.out);
+  const deny = /^permissions:\n  - action: edit\n    resource: "\*"\n    effect: deny$/m;
+  const ro = ['review', 'explore', 'investigate', 'inventory', 'bug-hunter', 'code-reviewer', 'review-verifier'];
+  const rw = ['implement', 'verify', 'cleanup', 'implementer', 'bug-skeptic', 'comment-sicko', 'implementer-up'];
+  for (const n of ro) assert.match(read(e.opencodeAgents, `svv-stack-${n}.md`), deny, n);
+  for (const n of rw) assert.doesNotMatch(read(e.opencodeAgents, `svv-stack-${n}.md`), /^permissions:/m, n);
+  assert.match(read(e.opencodeAgents, 'svv-stack-explore.md'), /This role is read-only/);
+  // The read-only marks in the repo are the ones this test expects.
+  assert.deepEqual(agents.filter((a) => a['read-only'] === 'true').map((a) => a.name).sort(), ['bug-hunter', 'code-reviewer', 'review-verifier']);
 });
 
 test('codex step-up copies are one effort higher, except at xhigh or inherit', (t) => {
@@ -153,8 +201,7 @@ test('opencode step-up copies need the higher variant in the model list', (t) =>
   const r = e.run(['sync-agents', '--harness', 'opencode']);
   assert.equal(r.status, 0, r.out);
   const up = read(e.opencodeAgents, 'svv-stack-implementer-up.md');
-  assert.match(up, /^model: p1\/gpt-m1$/m);
-  assert.match(up, /^variant: high$/m);
+  assert.match(up, /^model: p1\/gpt-m1#high$/m);
   // verify at high would step to xhigh, which clamps back to high: no copy.
   assert.ok(!fs.existsSync(path.join(e.opencodeAgents, 'svv-stack-bug-skeptic-up.md')));
 });
@@ -167,8 +214,7 @@ test('opencode writes no step-up copy when the variants are unknown', (t) => {
   const r = e.run(['sync-agents', '--harness', 'opencode']);
   assert.equal(r.status, 0, r.out);
   const base = read(e.opencodeAgents, 'svv-stack-implementer.md');
-  assert.match(base, /^model: p1\/m2$/m);
-  assert.match(base, /^variant: medium$/m);
+  assert.match(base, /^model: p1\/m2#medium$/m);
   assert.ok(!fs.existsSync(path.join(e.opencodeAgents, 'svv-stack-implementer-up.md')));
 });
 
@@ -182,7 +228,7 @@ test('a configured provider missing from the list gives one note naming it; an u
   e.modelsToml({ implement: 'm3 medium' });
   const r = e.run(['sync-agents', '--harness', 'opencode']);
   assert.equal(r.status, 0, r.out);
-  assert.match(read(e.opencodeAgents, 'svv-stack-implement.md'), /^model: p3\/m3$/m);
+  assert.match(read(e.opencodeAgents, 'svv-stack-implement.md'), /^model: p3\/m3#medium$/m);
   assert.equal(r.stderr.match(/lacks the p3 models/g)?.length, 1, r.stderr);
   assert.doesNotMatch(r.out, /lmstudio/);
 });
@@ -196,8 +242,7 @@ test('non-JSON model list falls back to opencode.json with a note', (t) => {
   assert.equal(r.status, 0, r.out);
   assert.match(r.stderr, /something other than JSON/);
   const f = read(e.opencodeAgents, 'svv-stack-implement.md');
-  assert.match(f, /^model: p1\/gpt-m1$/m);
-  assert.match(f, /^variant: medium$/m);
+  assert.match(f, /^model: p1\/gpt-m1#medium$/m);
 });
 
 test('a same-named file without the marker is never overwritten', (t) => {

@@ -17,14 +17,23 @@ follows.
 - Add `step-up: true` to an agent's frontmatter when a skill spawns it one
   step higher. `sync-agents` then writes a copy at the higher effort for the
   harnesses whose agent files fix the effort.
-- Refer to other svv-stack skills by bare name, such as "run the `code-review`
-  skill." The harness adds the `svv-stack:` namespace.
+- Add `read-only: true` to an agent's frontmatter when it must not modify
+  files. `sync-agents` then denies it the edit tools where the harness allows.
+  A role's read-only access comes from the `Access` column in
+  `docs/models.md`.
+- In a skill, refer to other svv-stack skills by bare name, such as "run the
+  `code-review` skill." The harness adapter adds the namespace.
+- In an agent file, refer to an svv-stack skill as `svv-stack:<name>`, such as
+  "run the `svv-stack:software-design` skill." A subagent doesn't read the
+  harness adapter, so it needs the name the harness installed the skill under,
+  and the installer rewrites that form.
 - Keep each skill's `name` field equal to its folder name.
 - Bump `version` in all four manifests together: `package.json`,
   `plugin.json`, `.claude-plugin/plugin.json`, and `.cursor-plugin/plugin.json`.
 - The installer rewrites `<svv-stack>` and `svv-stack:<name>` in the copies it
   makes for Codex and opencode. Keep those two forms, and `](../../docs/`
-  links, the only ways a skill refers to the repo or to another skill's name.
+  links, the only ways a skill or agent refers to the repo or to another
+  skill's name.
 
 ## Checks
 

@@ -125,5 +125,6 @@ commands, or run them once the user agrees:
 Say the files were written, list the roles and models, name any role left
 `unverified`, and give the worktree folder or say it was skipped. Pass on any
 warning from `sync-agents`, such as a role that runs on the session model
-because no provider serves its model. Say that new
-sessions pick up the changes and that rerunning this skill updates the files.
+because no provider serves its model. Say that opencode picks up the
+regenerated agents right away, other harnesses in new sessions, and that
+rerunning this skill updates the files.
